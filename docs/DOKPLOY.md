@@ -25,7 +25,6 @@ DB_PASSWORD=<random>
 SOAP_PASSWORD=<random>
 PUBLIC_ADDRESS=<public IP or DNS name of the server>
 REALM_NAME=Forever
-CLIENT_BUILD=70450
 BUILD_JOBS=2
 DATA_DIR=../files/data
 CERTS_DIR=../files/certs
@@ -33,7 +32,8 @@ DOWNLOADS_DIR=../files/downloads
 ```
 
 Generate passwords with `openssl rand -hex 16` (no `'` or `"`). See `.env.example` for the other settings
-(launcher download links, sign-up rate limit...).
+(launcher download links, sign-up rate limit...). Leave `CLIENT_BUILD` unset: ForeverCore supports the current
+client builds itself.
 
 ## 3. Copy the game data and the certificates
 
