@@ -1,11 +1,13 @@
 # Forever
 
-A ready-to-run private server for the **World of Warcraft Forever** beta, client build **1.60.1.70450**, with an
-account sign-up website and a launcher for Windows, Linux and macOS.
+A ready-to-run private server for the **World of Warcraft Forever** beta, with an account sign-up website and a
+launcher for Windows, Linux and macOS.
 
-I made it to play the free beta with my friends. It is built on the
-[`forever` branch of TrinityCore](https://github.com/advocaite/TrinityCore/tree/forever), packaged with Docker, plus
-a few fixes of my own found with packet logs.
+I made it to play the free beta with my friends. It runs
+[ForeverCore](https://github.com/Karrz1/ForeverCore) (the `forever` branch of
+[Karrz1/TrinityCore](https://github.com/Karrz1/TrinityCore/tree/forever)), packaged with Docker. GitHub Actions
+builds the server image whenever ForeverCore has new commits, so the server can update itself (see
+[Prebuilt images and automatic updates](#prebuilt-images-and-automatic-updates)).
 
 ![In game](docs/screenshots/game.jpg)
 
@@ -27,8 +29,9 @@ a few fixes of my own found with packet logs.
 The launcher and the website are in English, French, Spanish and Portuguese (Latin America), following the system
 or browser language.
 
-**Requirements on the player side**: the game client in exactly build **1.60.1.70450** (World of Warcraft Forever
-beta, installed with Battle.net). Another build will not connect.
+**Requirements on the player side**: a World of Warcraft Forever client build that ForeverCore supports (installed
+with Battle.net). ForeverCore's README lists the current build, **1.60.1.70938** at the time of writing, and the
+older builds it still accepts. Other builds will not connect.
 
 **No Blizzard assets**: this repository contains no game client, game data, artwork or logo (only screenshots of the
 game running on this server). The launcher and the website use neutral visuals drawn in CSS. The game data the
@@ -37,17 +40,65 @@ server needs is extracted from your own client.
 ## Run the server
 
 You need a Linux server with **Docker** and Docker Compose, 8 GB of RAM to build (4 GB to run), about 20 GB of disk,
-and the game client (to extract its data).
+and the game client (to extract its data). If you would rather not compile on your server, use the prebuilt images
+described below.
 
 ```sh
 git clone <this repository> forever && cd forever
 cp .env.example .env               # passwords, PUBLIC_ADDRESS (public IP or DNS name), WOW_DIR
 ./scripts/gen-certs.sh             # your own CA + server certificate (never share certs/ca/forever_root_ca.key)
-docker compose build               # compiles TrinityCore, takes a while
-docker compose run --rm extractor  # extracts the game data from your client into ./data
+docker compose build               # compiles ForeverCore, takes a while
+docker compose run --rm extractor  # extracts the game data from your client into ./data (needs the build first)
 docker compose up -d
 docker compose logs -f worldserver # the first start imports the database (a few minutes)
 ```
+
+### Prebuilt images and automatic updates
+
+Compiling ForeverCore on the server is slow, and it does not notice new commits. This repository can instead build
+the server image on GitHub and publish it to the GitHub Container Registry, using
+[mserajnik/docker-deploy-workflows](https://github.com/mserajnik/docker-deploy-workflows):
+
+- `.github/deploy.yaml` follows `Karrz1/TrinityCore@forever` and publishes `ghcr.io/<you>/forever-server`
+  (tags `latest`, `forever` and `forever-<commit>`, for `amd64` and `arm64`).
+- `.github/workflows/build-docker-images.yaml` checks for new ForeverCore commits every 6 hours and builds only when
+  there are some. Mondays (UTC) are a forced rebuild, which also picks up base image updates. Pushes to `main` that
+  touch the Dockerfile, `docker/` or the workflow files run it too, and **Actions > Build and push Docker images >
+  Run workflow** starts it by hand (tick *force-rebuild* after changing only the Dockerfile, because the up-to-date
+  check compares source commits only).
+- The images contain no game data. Extract it once from your own client (below); updates never touch it.
+
+**To use it**
+
+1. Fork this repository **as a public repository** (the workflows build on `arm64` runners too), open its **Actions**
+   tab and enable the workflows. Run *Build and push Docker images* once. The first build takes a while.
+2. After the first run, open the `forever-server` package on GitHub (Packages) and set its visibility to **Public**,
+   so your server can pull it without logging in.
+3. Extract the game data once, on the machine that will run the server. `extract.sh` defaults to the `wowf` product;
+   `WOW_DIR` is the folder that holds `.build.info`:
+   ```sh
+   docker run --rm --user "$(id -u):$(id -g)" -e EXTRACT_MMAPS=0 \
+     -v "/path/to/World of Warcraft:/wow:ro" -v "$PWD/data:/opt/trinitycore/data" \
+     --entrypoint /usr/local/bin/extract.sh ghcr.io/<you>/forever-server:latest
+   ```
+   Extract again only when the client build or ForeverCore's extractors change (its release notes say so).
+4. Run the server from the image instead of building it:
+   - **TrueNAS**: [`docker-compose.truenas.yml`](docker-compose.truenas.yml) (Custom App > Install via YAML) has no
+     `env_file` and no build step for the server. Replace every `CHANGE_ME`, the IP addresses, and the
+     `/mnt/your-volume/Forever/...` paths, and check that the image name uses your lowercase GitHub name.
+     It also starts [Watchtower](https://github.com/nicholas-fedor/watchtower) (`nickfedor/watchtower`, the maintained
+     fork), which pulls a new image daily at 05:30 and restarts `worldserver` and `bnetserver`.
+   - **Plain Docker Compose**: set `image: ghcr.io/<you>/forever-server:latest` on the `worldserver` and `bnetserver`
+     services instead of `build:`, and run `docker compose pull && docker compose up -d` to update.
+
+On start, the new `worldserver` applies the new SQL files of the source commit to your databases. **Back up** the
+databases before relying on automatic updates: an update restarts the realm (players are disconnected) and a bad
+upstream commit would reach your server. To control this, remove the `watchtower` service and the `labels` lines and
+redeploy by hand, or pin the source in `.github/deploy.yaml` to a branch you trust.
+
+The website image is not built by the workflow: its Dockerfile expects `web/` as the build context, while the
+workflows always build from the repository root. The TrueNAS file builds it on the NAS straight from this repository
+(`build.context: https://github.com/<you>/forever_docker.git#main:web`).
 
 ### Ports
 
@@ -113,14 +164,21 @@ signed by Apple, so players run `xattr -cr "/Applications/Forever Launcher.app"`
 
 ## Good to know
 
-- **Fixes on top of the forever branch**: `docker/patches/` (friend list, party invites and names with surnames,
-  360 action bar slots for the gamepad bars), each described in [its README](docker/patches/README.md).
+- **Patches**: `docker/patches/` takes `*.patch` files that the build applies on top of ForeverCore. It is empty now:
+  the three fixes this project carried (surname handling and party invites, the 1.60 contact list request, 360 action
+  bar slots) are in ForeverCore. A patch that is already in the source is skipped; one that conflicts stops the build
+  with `FAILED (conflicts with source)`. See [its README](docker/patches/README.md).
 - **Config overrides**: `Key = Value` lines in `overrides/worldserver.conf` or `overrides/bnetserver.conf`.
-- **Update**: `docker compose build --no-cache && docker compose up -d`; new SQL updates are applied on start.
-  If the branch merges one of the patches, the build stops at that patch: delete it.
+- **Update (building on your server)**: `docker compose build --no-cache && docker compose up -d`; new SQL updates
+  are applied on start. With the prebuilt images, see above.
+- **Database**: the image holds ForeverCore's base database (`TDB_URL` in the Dockerfile) and the updater applies
+  everything newer from the source commit. To use a newer database release, change `TDB_URL` and force a rebuild.
 - **Using an AI assistant**: [AGENTS.md](AGENTS.md) explains the project and the steps to it.
-- **Newer game client**: set `CLIENT_BUILD` in `.env` to the new build number (experimental until the branch
-  supports it).
+- **Client build**: leave `CLIENT_BUILD` in `.env` empty, ForeverCore supports the current builds. Set it only to
+  accept a build newer than ForeverCore knows (experimental). It also decides which build the website shows.
+- **The launcher in `app/`** still looks for the old client layout (`wow_classic_beta`, the `_classic_beta_`
+  folder, `WowB.exe`). It has not been updated for the current client, so check that it finds your game folder
+  before you publish it to players.
 
 ## License
 
