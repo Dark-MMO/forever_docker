@@ -1,0 +1,166 @@
+# ForeverCore on TrueNAS (Custom App > Install via YAML).
+# - No env_file and no build step for the server: it uses the image that GitHub Actions publishes.
+# - Everything is set inline below. Search for CHANGE_ME and Dark-MMO (your GitHub user name, lowercase) before installing.
+name: forever
+
+x-trinity-env: &trinity-env
+  TZ: UTC               # CHANGE_ME: your time zone
+  DB_HOST: mysql
+  DB_PORT: "3306"
+  DB_USER: trinity
+  DB_PASSWORD: CHANGE_ME_DB_PASSWORD        # no ' or " in the passwords
+
+x-auto-update: &auto-update
+  com.centurylinklabs.watchtower.enable: "true"
+
+services:
+  mysql:
+    image: mysql:8.0
+    networks: [forever]
+    restart: unless-stopped
+    environment:
+      TZ: UTC               # CHANGE_ME
+      MYSQL_ROOT_PASSWORD: CHANGE_ME_ROOT_PASSWORD
+      DB_USER: trinity
+      DB_PASSWORD: CHANGE_ME_DB_PASSWORD
+    command:
+      - --max-allowed-packet=1G
+      - --skip-log-bin
+      - --innodb-buffer-pool-size=512M
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    volumes:
+      - /mnt/your-volume/Forever/database:/var/lib/mysql
+    configs:
+      # Replaces ./docker/mysql-init (a relative path does not exist on TrueNAS). It only runs on an EMPTY database
+      # folder. If your database folder is already initialised, it is ignored, which is fine.
+      - source: mysql-init
+        target: /docker-entrypoint-initdb.d/10-forever.sh
+        mode: 0555
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  worldserver:
+    image: ghcr.io/Dark-MMO/forever-server:latest
+    pull_policy: always
+    command: ["worldserver"]
+    networks: [forever]
+    restart: unless-stopped
+    labels: *auto-update
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      <<: *trinity-env
+      MMAP_PATHFINDING: "0"
+      PACKET_LOG: "0"
+      SOAP_ENABLED: "1"
+      # CLIENT_BUILD is intentionally unset: ForeverCore supports the current client builds natively.
+    stdin_open: true
+    tty: true
+    stop_grace_period: 2m
+    ports:
+      - "8085:8085"
+    volumes:
+      - /mnt/your-volume/Forever/extractedMaps:/opt/trinitycore/data:ro
+      - /mnt/your-volume/Forever/overrides:/opt/trinitycore/overrides:ro
+      - logs:/opt/trinitycore/logs
+
+  bnetserver:
+    image: ghcr.io/Dark-MMO/forever-server:latest
+    pull_policy: always
+    command: ["bnetserver"]
+    networks: [forever]
+    restart: unless-stopped
+    labels: *auto-update
+    depends_on:
+      mysql:
+        condition: service_healthy
+      worldserver:
+        condition: service_started
+    environment:
+      <<: *trinity-env
+      PUBLIC_ADDRESS: 192.168.1.50        # CHANGE_ME: address players connect to (LAN IP, public IP or DNS name)
+      REALM_LOCAL_ADDRESS: 192.168.1.50   # CHANGE_ME: LAN IP of the TrueNAS box
+      REALM_LOCAL_SUBNET_MASK: 255.255.255.0
+      REALM_NAME: Forever
+    extra_hosts:
+      - "trinity.actual.battle.net:192.168.1.50"   # CHANGE_ME: same as PUBLIC_ADDRESS
+    ports:
+      - "1119:1119"
+      - "8081:8081"
+    volumes:
+      - /mnt/your-volume/Forever/certs:/opt/trinitycore/certs:ro      # CHANGE_ME if your certs live elsewhere
+      - /mnt/your-volume/Forever/overrides:/opt/trinitycore/overrides:ro
+      - logs:/opt/trinitycore/logs
+
+  # Account sign-up website. Built on the NAS straight from your repository (no workflow needed for it).
+  web:
+    build:
+      context: https://github.com/Dark-MMO/forever_docker.git#main:web
+    image: forever-web:local
+    networks: [forever]
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      TZ: UTC               # CHANGE_ME
+      DB_HOST: mysql
+      DB_USER: trinity
+      DB_PASSWORD: CHANGE_ME_DB_PASSWORD
+      SOAP_URL: http://worldserver:7878/
+      SOAP_USER: FOREVERWEB
+      SOAP_PASSWORD: CHANGE_ME_SOAP_PASSWORD
+      SERVER_NAME: Forever
+      GAME_VERSION: 1.60.1.70938      # CHANGE_ME: the client build your players run
+      PUBLIC_ADDRESS: 192.168.1.50    # CHANGE_ME
+      CA_CERT: /certs/ca/forever_root_ca.crt
+      SIGNUPS_PER_IP_PER_HOUR: "3"
+    ports:
+      - "8088:8000"
+    volumes:
+      - /mnt/your-volume/Forever/certs/ca/forever_root_ca.crt:/certs/ca/forever_root_ca.crt:ro
+      - /mnt/your-volume/Forever/downloads:/downloads:ro
+
+  # Pulls the new server image when GitHub Actions has published one, and restarts worldserver + bnetserver.
+  watchtower:
+    image: nickfedor/watchtower:latest
+    networks: [forever]
+    restart: unless-stopped
+    environment:
+      TZ: UTC               # CHANGE_ME: the schedule below uses this time zone
+      WATCHTOWER_LABEL_ENABLE: "true"       # only containers labelled above
+      WATCHTOWER_SCHEDULE: "0 30 5 * * *"   # every day 05:30 (seconds minutes hours ...). Pick a quiet hour.
+      WATCHTOWER_TIMEOUT: 120s              # let worldserver save and shut down cleanly
+      WATCHTOWER_CLEANUP: "true"            # remove the old image
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+
+configs:
+  mysql-init:
+    content: |
+      #!/bin/sh
+      set -e
+      mysql -uroot -p"$$MYSQL_ROOT_PASSWORD" <<SQL
+      CREATE USER IF NOT EXISTS '$${DB_USER}'@'%' IDENTIFIED BY '$${DB_PASSWORD}';
+      CREATE DATABASE IF NOT EXISTS auth       DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+      CREATE DATABASE IF NOT EXISTS characters DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+      CREATE DATABASE IF NOT EXISTS world      DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+      CREATE DATABASE IF NOT EXISTS hotfixes   DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+      GRANT ALL PRIVILEGES ON auth.*       TO '$${DB_USER}'@'%';
+      GRANT ALL PRIVILEGES ON characters.* TO '$${DB_USER}'@'%';
+      GRANT ALL PRIVILEGES ON world.*      TO '$${DB_USER}'@'%';
+      GRANT ALL PRIVILEGES ON hotfixes.*   TO '$${DB_USER}'@'%';
+      FLUSH PRIVILEGES;
+      SQL
+
+networks:
+  forever:
+
+volumes:
+  logs:
