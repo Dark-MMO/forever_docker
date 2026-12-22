@@ -1,0 +1,49 @@
+name: Build and push Docker images
+
+on:
+  # Look for new ForeverCore commits every 6 hours; builds only when there are some.
+  schedule:
+    - cron: 17 */6 * * *
+  push:
+    branches:
+      - main
+    paths:
+      - .github/deploy.yaml
+      - .github/workflows/build-docker-images.yaml
+      - Dockerfile
+      - docker/**
+  pull_request:
+    branches:
+      - main
+    paths:
+      - .github/deploy.yaml
+      - .github/workflows/build-docker-images.yaml
+      - Dockerfile
+      - docker/**
+  workflow_dispatch:
+    inputs:
+      force-rebuild:
+        type: boolean
+        description: Rebuild every image, even when it is up to date.
+        default: false
+      test-run:
+        type: boolean
+        description: Publish to `-test` packages and skip retention.
+        default: false
+
+# Serialize runs so they cannot race on the moving tags and the cleanup.
+concurrency:
+  group: build-docker-images
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build
+    uses: mserajnik/docker-deploy-workflows/.github/workflows/build.yaml@v1
+    permissions:
+      contents: read
+      packages: write
+    with:
+      force-rebuild: ${{ inputs.force-rebuild || false }}
+      test-run: ${{ inputs.test-run || false }}
+    secrets: inherit
