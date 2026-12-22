@@ -1,6 +1,6 @@
 # ForeverCore on TrueNAS (Custom App > Install via YAML).
 # - No env_file and no build step for the server: it uses the image that GitHub Actions publishes.
-# - Everything is set inline below. Search for CHANGE_ME and Dark-MMO (your GitHub user name, lowercase) before installing.
+# - Everything is set inline below. Search for CHANGE_ME and dark-mmo (your GitHub user name, lowercase) before installing.
 name: forever
 
 x-trinity-env: &trinity-env
@@ -45,7 +45,7 @@ services:
       start_period: 30s
 
   worldserver:
-    image: ghcr.io/Dark-MMO/forever-server:latest
+    image: ghcr.io/dark-mmo/forever-server:latest
     pull_policy: always
     command: ["worldserver"]
     networks: [forever]
@@ -71,7 +71,7 @@ services:
       - logs:/opt/trinitycore/logs
 
   bnetserver:
-    image: ghcr.io/Dark-MMO/forever-server:latest
+    image: ghcr.io/dark-mmo/forever-server:latest
     pull_policy: always
     command: ["bnetserver"]
     networks: [forever]
@@ -101,7 +101,7 @@ services:
   # Account sign-up website. Built on the NAS straight from your repository (no workflow needed for it).
   web:
     build:
-      context: https://github.com/Dark-MMO/forever_docker.git#main:web
+      context: https://github.com/dark-mmo/forever_docker.git#main:web
     image: forever-web:local
     networks: [forever]
     restart: unless-stopped
