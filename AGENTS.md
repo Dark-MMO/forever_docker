@@ -1,14 +1,17 @@
 # Instructions for AI coding assistants
 
-This repository runs a private server for the **World of Warcraft Forever** beta, client build **1.60.1.70450**,
-based on the [`forever` branch of TrinityCore](https://github.com/advocaite/TrinityCore/tree/forever). Read
+This repository runs a private server for the **World of Warcraft Forever** beta, based on
+[ForeverCore](https://github.com/Karrz1/ForeverCore) (the `forever` branch of `Karrz1/TrinityCore`). The supported
+client builds are the ones ForeverCore lists (1.60.1.70938 is current). Read
 `README.md` first; this file adds what an assistant needs to help someone set it up.
 
 ## Layout
 
 | Path | What it is |
 |---|---|
-| `Dockerfile`, `docker/` | Builds TrinityCore from the forever branch, applies `docker/patches/*.patch`, writes the configs at start (`docker/entrypoint.sh`). |
+| `Dockerfile`, `docker/` | Builds ForeverCore at the commit given by `TC_REVISION`, applies `docker/patches/*.patch` (currently none), writes the configs at start (`docker/entrypoint.sh`). |
+| `.github/deploy.yaml`, `.github/workflows/build-docker-images.yaml` | GitHub Actions build of `ghcr.io/<owner>/forever-server` whenever ForeverCore has new commits (mserajnik/docker-deploy-workflows). |
+| `docker-compose.truenas.yml` | TrueNAS Custom App: prebuilt image, inline environment, Watchtower for automatic updates. |
 | `docker-compose.yml` | mysql, worldserver, bnetserver, web (website), extractor (profile `tools`). `docker-compose.traefik.yml` publishes the website through Traefik. |
 | `web/` | Website (FastAPI + Jinja): account sign-up through worldserver SOAP, status, launcher downloads, 4 languages (`web/app/i18n.py`). |
 | `app/` | Launcher (Tauri 2: Rust in `app/src-tauri/src`, UI in `app/ui`), 4 languages (`i18n.rs`, `ui/i18n.js`). |
@@ -18,7 +21,7 @@ based on the [`forever` branch of TrinityCore](https://github.com/advocaite/Trin
 ## Helping someone run their server
 
 1. Linux server with Docker. `cp .env.example .env`: set the three passwords, `PUBLIC_ADDRESS` (public IP or DNS
-   name), `WOW_DIR` (the "World of Warcraft" folder of a 1.60.1.70450 client, for the data extraction).
+   name), `WOW_DIR` (the "World of Warcraft" folder of a supported client, for the data extraction). Leave `CLIENT_BUILD` empty.
 2. `./scripts/gen-certs.sh`, `docker compose build`, `docker compose run --rm extractor`, `docker compose up -d`.
 3. Ports: TCP 1119, 8081, 8085 forwarded to the server; 80/443 for the website through Traefik or Dokploy.
 4. Dokploy: follow `docs/DOKPLOY.md` (data and certificates go to `/etc/dokploy/compose/<app>/files/`).
@@ -43,11 +46,14 @@ Then `LAUNCHER_REPO=<owner>/<repo>` in the server's `.env` so the website offers
 - **Never** commit, upload or paste `certs/ca/forever_root_ca.key`, `certs/forever.key.pem`, `.env` or passwords.
   `forever_root_ca.crt` is public and is what the launcher needs.
 - Do not add Blizzard files: no game client, game data, artwork, logos or download links to the client.
-- The client must be build 1.60.1.70450; do not suggest ways to get the beta without access.
+- The client must be a build ForeverCore supports; do not suggest ways to get the beta without access.
+- GHCR image names must be lowercase (`ghcr.io/dark-mmo/...`, not `Dark-MMO`).
 - Do not redeploy or restart the worldserver during its first database import (an interrupted import leaves a
   half-filled `world` database).
-- If the build stops at "applying /patches/...", the forever branch probably merged that fix: check upstream and
-  delete the patch rather than forcing it.
+- If the build prints `FAILED (conflicts with source): <patch>`, ForeverCore probably contains that fix already:
+  check its source and delete the patch rather than forcing it.
+- Extracted game data in `data/` (or `extractedMaps` on TrueNAS) is not part of the image and survives updates.
+  Extract again only when the client build or the extractors change.
 - Keep the 4 languages in sync when changing texts (FR, EN, ES, PT); `cargo test --lib` checks the Rust messages.
 
 ## Checks
