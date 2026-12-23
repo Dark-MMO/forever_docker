@@ -30,75 +30,123 @@ The launcher and the website are in English, French, Spanish and Portuguese (Lat
 or browser language.
 
 **Requirements on the player side**: a World of Warcraft Forever client build that ForeverCore supports (installed
-with Battle.net). ForeverCore's README lists the current build, **1.60.1.70938** at the time of writing, and the
-older builds it still accepts. Other builds will not connect.
+with Battle.net). ForeverCore accepts **1.60.1.71542** (added 18 December 2026); its repository lists what it
+accepts today. Other builds will not connect.
 
 **No Blizzard assets**: this repository contains no game client, game data, artwork or logo (only screenshots of the
 game running on this server). The launcher and the website use neutral visuals drawn in CSS. The game data the
 server needs is extracted from your own client.
 
-## Run the server
+## Run the server on TrueNAS
 
-You need a Linux server with **Docker** and Docker Compose, 8 GB of RAM to build (4 GB to run), about 20 GB of disk,
-and the game client (to extract its data). If you would rather not compile on your server, use the prebuilt images
-described below.
+Everything is in [`truenas/compose.yaml`](truenas/compose.yaml). On the first start it creates the certificates,
+extracts the game data from your client, creates the databases and starts the servers and the website.
+
+**You need**: TrueNAS SCALE 24.10 or newer with Apps set up, 4 GB of free RAM (8 GB is more comfortable), about 20 GB
+of free disk, and a World of Warcraft Forever client. The server is compiled on GitHub, not on the NAS.
+
+### 1. Publish the server image (once)
+
+1. Open the **Actions** tab of this repository (it must be **public**) and enable the workflows.
+2. Run **Build and push Docker images > Run workflow**. The first build takes a while.
+3. Open the `forever-server` package (Packages) and set its visibility to **Public**.
+
+If you forked the repository, replace `dark-mmo` (lowercase) and `Dark-MMO` in `truenas/compose.yaml` with your
+GitHub name.
+
+### 2. Copy the game client to the NAS
+
+Create a dataset for the server, for example `tank/Forever`, and copy your whole **World of Warcraft** folder into
+`/mnt/tank/Forever/client` (over SMB, for example). `.build.info` and `Data` must be directly inside `client`.
+The other folders are created for you.
+
+### 3. Install the app
+
+1. Edit the **SETTINGS** block at the top of `truenas/compose.yaml`: time zone, LAN IP, public address, three
+   passwords (letters and digits) and your pool name in the folder paths.
+2. In TrueNAS, open **Apps > Discover Apps**, then the menu next to *Custom App* > **Install via YAML**. Name it
+   `forever`, paste the file and save.
+
+### 4. Wait for the first start
+
+Extracting the game data and importing the database take a while. Follow the logs from the app's page:
+
+| Container | What you should see |
+|---|---|
+| `setup` | `setup done`, then it stops (normal) |
+| `extractor` | three extraction steps and `[extract] done`, then it stops (normal) |
+| `worldserver` | waits for the game data, imports the database, then `World initialized` |
+| `bnetserver` | waits for the realm, then listens |
+
+Do not restart or redeploy the app during the first database import: an interrupted import leaves a half-filled
+`world` database. If that happens, stop the app, empty the `database` folder and start again (this erases accounts
+and characters, so only do it on a new server).
+
+### 5. Create an account
+
+Open `http://<NAS IP>:8088`, or use the worldserver console from the TrueNAS shell:
 
 ```sh
-git clone <this repository> forever && cd forever
-cp .env.example .env               # passwords, PUBLIC_ADDRESS (public IP or DNS name), WOW_DIR
-./scripts/gen-certs.sh             # your own CA + server certificate (never share certs/ca/forever_root_ca.key)
-docker compose build               # compiles ForeverCore, takes a while
-docker compose run --rm extractor  # extracts the game data from your client into ./data (needs the build first)
-docker compose up -d
-docker compose logs -f worldserver # the first start imports the database (a few minutes)
+sudo docker attach "$(sudo docker ps -qf name=worldserver)"   # leave with Ctrl+P, Ctrl+Q
+bnetaccount create mail@example.com Password
 ```
+
+The website is plain HTTP. Do not forward port 8088 to the internet; put it behind an HTTPS reverse proxy instead.
+
+### 6. Connect a player
+
+The game client always logs in to the name `trinity.actual.battle.net`, so each player's PC needs three things:
+
+1. A hosts file line: `<server IP> trinity.actual.battle.net` (players on your LAN use the NAS LAN IP).
+2. Trust in your certificate. Copy `certs/public/forever_root_ca.crt` from the NAS (the website offers it too) and,
+   on Windows, run in an administrator prompt: `certutil -addstore -f Root forever_root_ca.crt`.
+3. A launcher that starts the game against your server. ForeverCore offers
+   [WoWForeverLauncher.exe](https://github.com/Karrz1/Karrz-playerbots-wow-forever/releases/latest/download/WoWForeverLauncher.exe)
+   (pick *join* and enter the server's address). The launcher in `app/` of this repository has not been updated for
+   the current client layout, see [Good to know](#good-to-know).
 
 ### Prebuilt images and automatic updates
 
-Compiling ForeverCore on the server is slow, and it does not notice new commits. This repository can instead build
-the server image on GitHub and publish it to the GitHub Container Registry, using
-[mserajnik/docker-deploy-workflows](https://github.com/mserajnik/docker-deploy-workflows):
+GitHub Actions looks for new ForeverCore commits every 6 hours and builds
+`ghcr.io/<you>/forever-server` when there are some, with a forced rebuild on Mondays (UTC). Watchtower, part of the
+app, pulls the new image daily at 05:30 and restarts `worldserver` and `bnetserver`. New SQL files are applied on
+start. GitHub switches off scheduled workflows in a public repository after 60 days without activity, so check the
+Actions tab if updates stop.
 
-- `.github/deploy.yaml` follows `Karrz1/TrinityCore@forever` and publishes `ghcr.io/<you>/forever-server`
-  (tags `latest`, `forever` and `forever-<commit>`, for `amd64` and `arm64`).
-- `.github/workflows/build-docker-images.yaml` checks for new ForeverCore commits every 6 hours and builds only when
-  there are some. Mondays (UTC) are a forced rebuild, which also picks up base image updates. Pushes to `main` that
-  touch the Dockerfile, `docker/` or the workflow files run it too, and **Actions > Build and push Docker images >
-  Run workflow** starts it by hand (tick *force-rebuild* after changing only the Dockerfile, because the up-to-date
-  check compares source commits only).
-- The images contain no game data. Extract it once from your own client (below); updates never touch it.
+**Back up** the databases, as an update can change them. From the TrueNAS shell:
 
-**To use it**
+```sh
+sudo sh -c 'docker exec "$(docker ps -qf name=mysql)" sh -c \
+  "mysqldump -uroot -p\"\$MYSQL_ROOT_PASSWORD\" --single-transaction --databases auth characters" \
+  > /mnt/tank/Forever/backup.sql'
+```
 
-1. Fork this repository **as a public repository** (the workflows build on `arm64` runners too), open its **Actions**
-   tab and enable the workflows. Run *Build and push Docker images* once. The first build takes a while.
-2. After the first run, open the `forever-server` package on GitHub (Packages) and set its visibility to **Public**,
-   so your server can pull it without logging in.
-3. Extract the game data once, on the machine that will run the server. `extract.sh` defaults to the `wowf` product;
-   `WOW_DIR` is the folder that holds `.build.info`:
-   ```sh
-   docker run --rm --user "$(id -u):$(id -g)" -e EXTRACT_MMAPS=0 \
-     -v "/path/to/World of Warcraft:/wow:ro" -v "$PWD/data:/opt/trinitycore/data" \
-     --entrypoint /usr/local/bin/extract.sh ghcr.io/<you>/forever-server:latest
-   ```
-   Extract again only when the client build or ForeverCore's extractors change (its release notes say so).
-4. Run the server from the image instead of building it:
-   - **TrueNAS**: [`docker-compose.truenas.yml`](docker-compose.truenas.yml) (Custom App > Install via YAML) has no
-     `env_file` and no build step for the server. Replace every `CHANGE_ME`, the IP addresses, and the
-     `/mnt/your-volume/Forever/...` paths, and check that the image name uses your lowercase GitHub name.
-     It also starts [Watchtower](https://github.com/nicholas-fedor/watchtower) (`nickfedor/watchtower`, the maintained
-     fork), which pulls a new image daily at 05:30 and restarts `worldserver` and `bnetserver`.
-   - **Plain Docker Compose**: set `image: ghcr.io/<you>/forever-server:latest` on the `worldserver` and `bnetserver`
-     services instead of `build:`, and run `docker compose pull && docker compose up -d` to update.
+To update by hand instead, remove the `watchtower` service from the YAML.
 
-On start, the new `worldserver` applies the new SQL files of the source commit to your databases. **Back up** the
-databases before relying on automatic updates: an update restarts the realm (players are disconnected) and a bad
-upstream commit would reach your server. To control this, remove the `watchtower` service and the `labels` lines and
-redeploy by hand, or pin the source in `.github/deploy.yaml` to a branch you trust.
+### Maintenance
 
-The website image is not built by the workflow: its Dockerfile expects `web/` as the build context, while the
-workflows always build from the repository root. The TrueNAS file builds it on the NAS straight from this repository
-(`build.context: https://github.com/<you>/forever_docker.git#main:web`).
+- **New client build**: copy the updated client to `client`, empty `extractedMaps` (including hidden files) and
+  restart the app to extract again. Change `game_version` in the settings.
+- **Server options**: add `Key = Value` lines to `overrides/worldserver.conf` and restart. ForeverCore's
+  [optional switches](https://github.com/Karrz1/ForeverCore/blob/forever/doc/OptionalServerOptions.md) go there.
+  This image turns the in-game shop on; `Classic.Shop.Enabled = 0` restores ForeverCore's default.
+- **Certificate renewal**: the server certificate lasts 825 days. Delete `certs/forever.cert.pem` and restart the
+  app. The root CA stays the same, so players have nothing to do.
+- **Keep private**: everything in `certs/ca/` ending in `.key`, and `certs/forever.key.pem`.
+- **Player bots** are on ForeverCore's `forever-bots` branch and are not part of this image.
+
+## Run the server with plain Docker Compose
+
+On another Linux server you can compile ForeverCore yourself (8 GB of RAM to build):
+
+```sh
+git clone https://github.com/Dark-MMO/forever_docker.git && cd forever_docker
+cp .env.example .env               # passwords, PUBLIC_ADDRESS (public IP or DNS name), WOW_DIR
+./scripts/gen-certs.sh             # your own CA + server certificate
+docker compose build               # compiles ForeverCore, takes a while
+docker compose run --rm extractor  # extracts the game data from your client into ./data
+docker compose up -d
+```
 
 ### Ports
 
@@ -115,7 +163,7 @@ Never expose MySQL (3306) or SOAP (7878): they stay on the internal Docker netwo
 
 ### The website
 
-It listens on `127.0.0.1:8088`. To publish it on a domain with HTTPS:
+With plain Docker Compose it listens on `127.0.0.1:8088`. To publish it on a domain with HTTPS:
 
 - **Traefik**: set `SITE_DOMAIN` in `.env` (and the Traefik network/entrypoint/resolver names if yours differ), then
   ```sh
@@ -127,7 +175,7 @@ It listens on `127.0.0.1:8088`. To publish it on a domain with HTTPS:
 ### Accounts from the console
 
 ```sh
-docker compose attach worldserver   # leave with Ctrl+P, Ctrl+Q
+docker compose attach worldserver   # plain Docker Compose; leave with Ctrl+P, Ctrl+Q
 bnetaccount create mail@example.com Password
 ```
 
@@ -170,11 +218,11 @@ signed by Apple, so players run `xattr -cr "/Applications/Forever Launcher.app"`
   with `FAILED (conflicts with source)`. See [its README](docker/patches/README.md).
 - **Config overrides**: `Key = Value` lines in `overrides/worldserver.conf` or `overrides/bnetserver.conf`.
 - **Update (building on your server)**: `docker compose build --no-cache && docker compose up -d`; new SQL updates
-  are applied on start. With the prebuilt images, see above.
+  are applied on start. On TrueNAS, see above.
 - **Database**: the image holds ForeverCore's base database (`TDB_URL` in the Dockerfile) and the updater applies
   everything newer from the source commit. To use a newer database release, change `TDB_URL` and force a rebuild.
 - **Using an AI assistant**: [AGENTS.md](AGENTS.md) explains the project and the steps to it.
-- **Client build**: leave `CLIENT_BUILD` in `.env` empty, ForeverCore supports the current builds. Set it only to
+- **Client build**: with plain Docker Compose, leave `CLIENT_BUILD` in `.env` empty, ForeverCore supports the current builds. Set it only to
   accept a build newer than ForeverCore knows (experimental). It also decides which build the website shows.
 - **The launcher in `app/`** still looks for the old client layout (`wow_classic_beta`, the `_classic_beta_`
   folder, `WowB.exe`). It has not been updated for the current client, so check that it finds your game folder
