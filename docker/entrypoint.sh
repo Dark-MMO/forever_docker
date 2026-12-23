@@ -107,8 +107,9 @@ configure_worldserver() {
     # ~1 million harmless DB warnings per start: file only, not console
     setkey "$f" Logger.sql.sql 5,DBErrors
     setkey "$f" Ra.Enable 0
-    # SOAP: used by the account website, reachable only on the internal Docker network (port never published)
-    if [ "${SOAP_ENABLED:-0}" = 1 ]; then
+    # SOAP: used by the account website, reachable only on the internal Docker network (port never published).
+    # On by default, from the very first start: without it nobody can sign up on the website. SOAP_ENABLED=0 turns it off.
+    if [ "${SOAP_ENABLED:-1}" = 1 ]; then
         setkey "$f" SOAP.Enabled 1
         setkey "$f" SOAP.IP '"0.0.0.0"'
         setkey "$f" SOAP.Port 7878
