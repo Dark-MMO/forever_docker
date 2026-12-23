@@ -1,4 +1,12 @@
+# Forever server with plain Docker Compose. Copy .env.example to .env, set the passwords, PUBLIC_ADDRESS and
+# WOW_DIR, then:  docker compose up -d
+#
+# The server image is built by GitHub Actions (see README) and pulled from the GitHub Container Registry. The first
+# start creates the certificates, extracts the game data from your client, imports the database and starts everything.
+# To compile the server yourself instead, add the build file:  docker compose -f docker-compose.yml -f docker-compose.build.yml ...
 name: forever
+
+x-image: &image ${FOREVER_IMAGE:-ghcr.io/dark-mmo/forever-server:latest}
 
 x-trinity-env: &trinity-env
   TZ: ${TZ:-UTC}
@@ -7,7 +15,85 @@ x-trinity-env: &trinity-env
   DB_USER: ${DB_USER:-trinity}
   DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
 
+x-auto-update: &auto-update
+  com.centurylinklabs.watchtower.enable: "true"
+
 services:
+  # Runs once per start: checks the passwords and creates the certificates if they are missing.
+  setup:
+    image: *image
+    pull_policy: always
+    restart: "no"
+    network_mode: none
+    environment:
+      ROOT_PW: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in .env}
+      DB_PW: ${DB_PASSWORD}
+      SOAP_PW: ${SOAP_PASSWORD:?set SOAP_PASSWORD in .env}
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        set -eu
+        for p in "$$ROOT_PW" "$$DB_PW" "$$SOAP_PW"; do
+          case "$$p" in change-me*|"") echo "ERROR: replace the three change-me passwords in .env"; exit 1;; esac
+          case "$$p" in *[\'\"\\\$$[:space:]]*) echo "ERROR: passwords must not hold quotes, backslashes, \$$ or spaces"; exit 1;; esac
+        done
+
+        D=/certs; CA=$$D/ca; HOST=trinity.actual.battle.net
+        mkdir -p "$$CA" "$$D/public"
+        umask 077
+        if [ ! -s "$$D/forever.cert.pem" ] || [ ! -s "$$D/forever.key.pem" ]; then
+          if [ ! -s "$$CA/forever_root_ca.key" ]; then
+            openssl req -x509 -newkey rsa:4096 -sha256 -nodes -days 3650 \
+              -keyout "$$CA/forever_root_ca.key" -out "$$CA/forever_root_ca.crt" \
+              -subj "/CN=Forever Private Root CA" \
+              -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
+              -addext "keyUsage=critical,keyCertSign,cRLSign" \
+              -addext "nameConstraints=critical,permitted;DNS:actual.battle.net"
+          fi
+          openssl req -newkey rsa:2048 -sha256 -nodes -keyout "$$D/forever.key.pem" \
+            -out /tmp/server.csr -subj "/CN=$$HOST"
+          printf '%s\n' "basicConstraints=critical,CA:FALSE" \
+            "keyUsage=critical,digitalSignature,keyEncipherment" "extendedKeyUsage=serverAuth" \
+            "subjectAltName=DNS:$$HOST,DNS:*.actual.battle.net" > /tmp/server.ext
+          openssl x509 -req -in /tmp/server.csr -CA "$$CA/forever_root_ca.crt" \
+            -CAkey "$$CA/forever_root_ca.key" -CAcreateserial -days 825 -sha256 \
+            -extfile /tmp/server.ext -out "$$CA/server.crt"
+          cat "$$CA/server.crt" "$$CA/forever_root_ca.crt" > "$$D/forever.cert.pem"
+          echo "certificates created"
+        fi
+        cp "$$CA/forever_root_ca.crt" "$$D/public/forever_root_ca.crt"
+        chmod 755 "$$D" "$$D/public"
+        chmod 644 "$$D/public/forever_root_ca.crt"
+        echo "setup done"
+    volumes:
+      - ${CERTS_DIR:-./certs}:/certs
+
+  # Extracts the game data from your client the first time, then exits immediately on later starts.
+  # Run it by hand after a client update: delete the contents of ./data, then  docker compose run --rm extractor
+  extractor:
+    image: *image
+    pull_policy: always
+    restart: "no"
+    network_mode: none
+    environment:
+      EXTRACT_MMAPS: ${EXTRACT_MMAPS:-0}
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        set -eu
+        D=/opt/trinitycore/data
+        if [ ! -e "$$D/.extracting" ] && [ -d "$$D/dbc" ] && [ -d "$$D/maps" ] \
+           && [ -f "$$D/vmaps/GameObjectModels.dtree" ]; then
+          echo "game data already present"
+        else
+          touch "$$D/.extracting"
+          /usr/local/bin/extract.sh
+          rm "$$D/.extracting"
+        fi
+    volumes:
+      - "${WOW_DIR:-./client}:/wow:ro"
+      - ${DATA_DIR:-./data}:/opt/trinitycore/data
+
   mysql:
     image: mysql:8.0
     networks: [forever]
@@ -34,28 +120,45 @@ services:
       interval: 10s
       timeout: 5s
       retries: 30
-      start_period: 30s
+      start_period: 120s
 
   worldserver:
-    build:
-      context: .
-      args:
-        TC_REPO: ${TC_REPO:-https://github.com/Karrz1/TrinityCore.git}
-        TC_REVISION: ${TC_REVISION:-forever}
-        BUILD_JOBS: ${BUILD_JOBS:-4}
-    image: forever-trinitycore:latest
-    command: ["worldserver"]
+    image: *image
+    pull_policy: always
     networks: [forever]
     restart: unless-stopped
+    labels: *auto-update
     depends_on:
       mysql:
         condition: service_healthy
+      setup:
+        condition: service_completed_successfully
+      extractor:
+        condition: service_started
     environment:
       <<: *trinity-env
       MMAP_PATHFINDING: ${MMAP_PATHFINDING:-0}
       CLIENT_BUILD: ${CLIENT_BUILD:-}
       PACKET_LOG: ${PACKET_LOG:-0}   # 1 = packet log (diagnostics, holds chat)
-      SOAP_ENABLED: "1"   # for the website; port 7878 is never published
+      SOAP_ENABLED: "1"   # on from the first start: the website creates accounts through it. Port 7878 is never published.
+    # Waits for the extractor, so that "docker compose up -d" returns while the game data is being extracted.
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        trap 'exit 0' TERM
+        D=/opt/trinitycore/data
+        until [ ! -e "$$D/.extracting" ] && [ -f "$$D/vmaps/GameObjectModels.dtree" ]; do
+          echo "waiting for the game data (see the extractor log)"
+          sleep 30 & wait $$!
+        done
+        exec /usr/local/bin/entrypoint.sh worldserver
+    # "healthy" means SOAP answers, i.e. sign-ups on the website work (the first start takes a while: import)
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/7878"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 45m
     # interactive console: docker compose attach worldserver  (leave with Ctrl+P, Ctrl+Q)
     stdin_open: true
     tty: true
@@ -68,25 +171,26 @@ services:
       - logs:/opt/trinitycore/logs
 
   bnetserver:
-    image: forever-trinitycore:latest
-    pull_policy: never   # local image, built by the worldserver service
+    image: *image
+    pull_policy: always
     command: ["bnetserver"]
     networks: [forever]
     restart: unless-stopped
+    labels: *auto-update
     depends_on:
       mysql:
         condition: service_healthy
-      worldserver:
-        condition: service_started
+      setup:
+        condition: service_completed_successfully
     environment:
       <<: *trinity-env
       PUBLIC_ADDRESS: ${PUBLIC_ADDRESS:-127.0.0.1}
       REALM_LOCAL_ADDRESS: ${REALM_LOCAL_ADDRESS:-127.0.0.1}
       REALM_LOCAL_SUBNET_MASK: ${REALM_LOCAL_SUBNET_MASK:-255.255.255.0}
       REALM_NAME: ${REALM_NAME:-Forever}
-    # bnetserver refuses to start if it cannot resolve the LoginREST hostname itself
+    # bnetserver only needs this name to resolve in order to start; players use their own hosts entry.
     extra_hosts:
-      - "trinity.actual.battle.net:${PUBLIC_ADDRESS:-127.0.0.1}"
+      - "trinity.actual.battle.net:127.0.0.1"
     ports:
       - "1119:1119"
       - "8081:8081"
@@ -95,14 +199,20 @@ services:
       - ./overrides:/opt/trinitycore/overrides:ro
       - logs:/opt/trinitycore/logs
 
-  # Account sign-up website. Behind Traefik or Dokploy: route your domain to this service, port 8000.
+  # Account sign-up website. Behind a reverse proxy: route your domain to this service, port 8000
+  # (docker-compose.traefik.yml, docker-compose.npm.yml or docs/DOKPLOY.md).
   web:
     build: ./web
+    image: forever-web:local
     networks: [forever]
     restart: unless-stopped
     depends_on:
       mysql:
         condition: service_healthy
+      setup:
+        condition: service_completed_successfully
+      worldserver:
+        condition: service_started
     environment:
       TZ: ${TZ:-UTC}
       DB_HOST: mysql
@@ -112,9 +222,9 @@ services:
       SOAP_USER: ${SOAP_USER:-FOREVERWEB}
       SOAP_PASSWORD: ${SOAP_PASSWORD:?set SOAP_PASSWORD in .env}
       SERVER_NAME: ${REALM_NAME:-Forever}
-      GAME_VERSION: 1.60.1.${CLIENT_BUILD:-70938}
+      GAME_VERSION: 1.60.1.${CLIENT_BUILD:-71542}
       PUBLIC_ADDRESS: ${PUBLIC_ADDRESS:-127.0.0.1}
-      CA_CERT: /certs/ca/forever_root_ca.crt
+      CA_CERT: /certs/forever_root_ca.crt
       LAUNCHER_LINUX_URL: ${LAUNCHER_LINUX_URL:-}
       LAUNCHER_WINDOWS_URL: ${LAUNCHER_WINDOWS_URL:-}
       LAUNCHER_MAC_URL: ${LAUNCHER_MAC_URL:-}
@@ -123,27 +233,30 @@ services:
       SIGNUPS_PER_IP_PER_HOUR: ${SIGNUPS_PER_IP_PER_HOUR:-3}
     expose:
       - "8000"
-    # local access only (the public domain goes through the reverse proxy)
+    # WEB_BIND=127.0.0.1: this machine only (a reverse proxy on the same host or Docker network).
+    # 0.0.0.0: also the LAN, for a reverse proxy on another machine or in another network. Never forward it on the router.
     ports:
-      - "127.0.0.1:${WEB_PORT:-8088}:8000"
+      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8088}:8000"
     volumes:
-      # only the CA's public certificate is read (never its key)
-      - ${CERTS_DIR:-./certs}/ca/forever_root_ca.crt:/certs/ca/forever_root_ca.crt:ro
+      # the public certificate only, never the private keys
+      - ${CERTS_DIR:-./certs}/public:/certs:ro
       # launchers served by /download/<os> (optional, see .env.example)
       - ${DOWNLOADS_DIR:-./downloads}:/downloads:ro
 
-  # Game data extraction from the client: docker compose run --rm extractor
-  extractor:
-    image: forever-trinitycore:latest
-    pull_policy: never   # local image: run "docker compose build" first
-    profiles: ["tools"]
-    entrypoint: ["/usr/local/bin/extract.sh"]
-    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+  # Optional automatic updates:  docker compose --profile autoupdate up -d
+  # Pulls a newly published server image daily at 05:30 and restarts worldserver + bnetserver.
+  watchtower:
+    image: nickfedor/watchtower:latest
+    profiles: ["autoupdate"]
+    restart: unless-stopped
     environment:
-      EXTRACT_MMAPS: ${EXTRACT_MMAPS:-0}
+      TZ: ${TZ:-UTC}
+      WATCHTOWER_LABEL_ENABLE: "true"
+      WATCHTOWER_SCHEDULE: "0 30 5 * * *"
+      WATCHTOWER_TIMEOUT: 120s
+      WATCHTOWER_CLEANUP: "true"
     volumes:
-      - "${WOW_DIR:-/path/to/World of Warcraft}:/wow:ro"
-      - ${DATA_DIR:-./data}:/opt/trinitycore/data
+      - /var/run/docker.sock:/var/run/docker.sock
 
 # explicit internal network: a reverse proxy network added to the web service (e.g. Dokploy's) keeps this one,
 # so the website always reaches mysql and worldserver
