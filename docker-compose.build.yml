@@ -1,0 +1,24 @@
+# Optional: compile ForeverCore on this machine instead of pulling the image built by GitHub Actions
+# (8 GB of RAM, 30+ minutes). Use it together with docker-compose.yml:
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml build
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d
+# Set COMPOSE_FILE=docker-compose.yml:docker-compose.build.yml in .env to leave out the -f options.
+x-local-image: &local-image
+  image: forever-trinitycore:latest
+  pull_policy: never
+
+services:
+  worldserver:
+    <<: *local-image
+    build:
+      context: .
+      args:
+        TC_REPO: ${TC_REPO:-https://github.com/Karrz1/TrinityCore.git}
+        TC_REVISION: ${TC_REVISION:-forever}
+        BUILD_JOBS: ${BUILD_JOBS:-4}
+  bnetserver:
+    <<: *local-image
+  setup:
+    <<: *local-image
+  extractor:
+    <<: *local-image

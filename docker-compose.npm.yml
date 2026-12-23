@@ -1,0 +1,19 @@
+# Optional: publish the website through Nginx Proxy Manager (NPM) running as a container on THIS Docker host.
+#   docker compose -f docker-compose.yml -f docker-compose.npm.yml up -d
+# (or COMPOSE_FILE=docker-compose.yml:docker-compose.npm.yml in .env)
+# NPM_NETWORK is the Docker network NPM runs in (find it with: docker inspect <npm container> | grep -A3 Networks;
+# for the usual NPM compose file it is <folder>_default, e.g. npm_default).
+# In NPM, add a Proxy Host: Forward Hostname  forever-web   Port  8000   Scheme  http. See docs/NGINX-PROXY-MANAGER.md.
+# NPM on another machine, or as a TrueNAS app: skip this file, set WEB_BIND=0.0.0.0 in .env and forward to <server IP>:8088.
+# Only the website goes through NPM. Forward the game ports (TCP 1119, 8081, 8085) on your router straight to this server.
+services:
+  web:
+    networks:
+      forever:
+      proxy:
+        aliases: [forever-web]
+
+networks:
+  proxy:
+    external: true
+    name: ${NPM_NETWORK:-npm_default}
