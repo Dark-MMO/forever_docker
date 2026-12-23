@@ -1,7 +1,7 @@
 # Forever
 
 A ready-to-run private server for the **World of Warcraft Forever** beta, with an account sign-up website and a
-launcher for Windows, Linux and macOS.
+launcher for Windows and Linux (and macOS on request).
 
 It runs [ForeverCore](https://github.com/Karrz1/ForeverCore) (the `forever` branch of
 [Karrz1/TrinityCore](https://github.com/Karrz1/TrinityCore/tree/forever)), packaged with Docker. GitHub Actions
@@ -100,10 +100,10 @@ The game client always logs in to the name `trinity.actual.battle.net`, so each 
 1. A hosts file line: `<server IP> trinity.actual.battle.net` (players on your LAN use the NAS LAN IP).
 2. Trust in your certificate. Copy `certs/public/forever_root_ca.crt` from the NAS (the website offers it too) and,
    on Windows, run in an administrator prompt: `certutil -addstore -f Root forever_root_ca.crt`.
-3. A launcher that starts the game against your server. ForeverCore offers
+3. A launcher that starts the game against your server: the one this repository builds for you (see
+   [Publish the launcher for your server](#publish-the-launcher-for-your-server)), or ForeverCore's
    [WoWForeverLauncher.exe](https://github.com/Karrz1/Karrz-playerbots-wow-forever/releases/latest/download/WoWForeverLauncher.exe)
-   (pick *join* and enter the server's address). The launcher in `app/` of this repository has not been updated for
-   the current client layout, see [Good to know](#good-to-know).
+   (pick *join* and enter the server's address).
 
 ### Prebuilt images and automatic updates
 
@@ -205,26 +205,37 @@ bnetaccount create mail@example.com Password
 ## Publish the launcher for your server
 
 The launcher is a [Tauri](https://tauri.app) app in `app/` (Rust + HTML/CSS/JS). It holds your server's address
-and certificate, so each server publishes its own build. GitHub does it for you, no code to edit:
+and certificate, so each server publishes its own build. GitHub builds it for you, no code to edit. It finds the
+current Forever client (`_forever_\Wow.exe`, Battle.net product `wowf`) and still accepts the old beta layout
+(`_classic_beta_\WowB.exe`).
 
 1. **Fork** this repository on GitHub, then open the **Actions** tab of your fork and enable the workflows
    (GitHub turns them off on forks).
-2. In your fork, **Settings > Secrets and variables > Actions > Variables**, add these repository variables:
+2. In your fork, **Settings > Secrets and variables > Actions > Variables > New repository variable**, add:
 
    | Variable | Value |
    |---|---|
-   | `FOREVER_CA_CERT` | the whole text of `certs/public/forever_root_ca.crt` (the public certificate, **never** the `.key`) |
+   | `FOREVER_CA_CERT` | the whole text of `certs/public/forever_root_ca.crt` from your server (the public certificate, **never** a `.key`) |
    | `FOREVER_SERVER_ADDRESS` | public IP or DNS name of your server (`PUBLIC_ADDRESS` in `.env`) |
    | `FOREVER_WEBSITE` | optional, `https://...` of your website (sign-up link and news in the launcher) |
    | `FOREVER_SERVER_NAME` | optional, realm name shown in the launcher (default `Forever`) |
 
-3. **Actions > Launcher > Run workflow**, type a version (e.g. `1.0.0`) and run. About 15 minutes later the
-   release **v1.0.0** holds the Windows installer, the Linux AppImage and the macOS dmg. (Pushing a `v*` tag works
-   too; without a version, the builds are only kept on the run page.)
+   Show the certificate with `cat certs/public/forever_root_ca.crt` (plain Docker Compose) or open that file in the
+   `certs/public` folder you set up on TrueNAS, and paste everything, including the `BEGIN` and `END` lines.
+3. **Actions > Launcher > Run workflow**, type a version (for example `1.0.0`) and run. About 15 minutes later the
+   release **v1.0.0** holds the **Windows installer** (`.exe`, plus a portable `forever-launcher.exe`) and the
+   **Linux AppImage**. Tick *macOS* in the same form to build the dmg too. Pushing a `v*` tag publishes a Windows +
+   Linux release as well; without a version the builds are only kept on the run page.
 4. Point your website at it: `LAUNCHER_REPO=<you>/<fork>` in `.env` (plus `GITHUB_TOKEN` if the fork is private).
    The website then offers each visitor the right file. Other options in `.env.example`.
 
-Players can still change the server in Settings > Server (advanced).
+Players can still change the server in Settings > Server (advanced). **Linux players** need Wine or Proton to run the
+game itself; the launcher picks the runner and prefix in its settings.
+
+**Test it once yourself before you share it**: install the Windows build on a PC with the current Forever client, log
+in and press Play. The launch step relies on how the client reads its login ticket from the Battle.net registry
+(`Launch Options\WoWF` and `\WoW`, both are written) and on the encryption key it finds in the running game. If the game
+starts but shows its own login screen, or does not connect, check the launcher's log and open an issue.
 
 **Building by hand**: set the same variables in your shell (or copy the certificate to
 `app/src-tauri/resources/forever_root_ca.crt`), then `cd app && npx @tauri-apps/cli@2 build`
@@ -247,9 +258,6 @@ signed by Apple, so players run `xattr -cr "/Applications/Forever Launcher.app"`
 - **Using an AI assistant**: [AGENTS.md](AGENTS.md) explains the project and the steps to it.
 - **Client build**: with plain Docker Compose, leave `CLIENT_BUILD` in `.env` empty, ForeverCore supports the current builds. Set it only to
   accept a build newer than ForeverCore knows (experimental). It also decides which build the website shows.
-- **The launcher in `app/`** still looks for the old client layout (`wow_classic_beta`, the `_classic_beta_`
-  folder, `WowB.exe`). It has not been updated for the current client, so check that it finds your game folder
-  before you publish it to players.
 
 ## License
 
