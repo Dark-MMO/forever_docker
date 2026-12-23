@@ -1,17 +1,26 @@
 # Optional: publish the website through an existing Traefik (v2/v3) reverse proxy.
 #   docker compose -f docker-compose.yml -f docker-compose.traefik.yml up -d
-# Set SITE_DOMAIN in .env; TRAEFIK_NETWORK is the Docker network Traefik watches,
-# TRAEFIK_ENTRYPOINT / TRAEFIK_CERTRESOLVER the names used in your Traefik configuration.
+# (or COMPOSE_FILE=docker-compose.yml:docker-compose.traefik.yml in .env)
+# Set SITE_DOMAIN in .env; TRAEFIK_NETWORK is the Docker network Traefik watches, TRAEFIK_ENTRYPOINT /
+# TRAEFIK_HTTP_ENTRYPOINT / TRAEFIK_CERTRESOLVER the names used in your Traefik configuration.
+# Only the website goes through Traefik. Forward the game ports (TCP 1119, 8081, 8085) on your router straight to
+# this server: Traefik cannot carry them.
 services:
   web:
     networks: [forever, traefik]
     labels:
       - traefik.enable=true
       - traefik.docker.network=${TRAEFIK_NETWORK:-traefik}
+      # HTTPS
       - traefik.http.routers.forever-web.rule=Host(`${SITE_DOMAIN:?set SITE_DOMAIN in .env}`)
       - traefik.http.routers.forever-web.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
       - traefik.http.routers.forever-web.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}
       - traefik.http.services.forever-web.loadbalancer.server.port=8000
+      # HTTP: redirect to HTTPS
+      - traefik.http.routers.forever-web-http.rule=Host(`${SITE_DOMAIN}`)
+      - traefik.http.routers.forever-web-http.entrypoints=${TRAEFIK_HTTP_ENTRYPOINT:-web}
+      - traefik.http.routers.forever-web-http.middlewares=forever-web-https
+      - traefik.http.middlewares.forever-web-https.redirectscheme.scheme=https
 
 networks:
   traefik:
