@@ -84,9 +84,10 @@ RUN curl -fL --retry 3 -o tdb.7z "${TDB_URL}" \
 FROM ubuntu:${UBUNTU_VERSION}
 
 ARG DEBIAN_FRONTEND=noninteractive
-# mysql-client is required: the TrinityCore DB updater shells out to the `mysql` binary
+# mysql-client is required: the TrinityCore DB updater shells out to the `mysql` binary.
+# openssl: the compose "setup" service creates the certificates with the openssl command line.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        ca-certificates tzdata mysql-client \
+        ca-certificates tzdata mysql-client openssl \
         libmysqlclient21 libssl3t64 libbz2-1.0 libreadline8t64 libncurses6 \
         libboost-filesystem1.83.0 libboost-program-options1.83.0 libboost-regex1.83.0 \
         libboost-locale1.83.0 libboost-thread1.83.0 libboost-iostreams1.83.0 \
