@@ -137,16 +137,30 @@ To update by hand instead, remove the `watchtower` service from the YAML.
 
 ## Run the server with plain Docker Compose
 
-On another Linux server you can compile ForeverCore yourself (8 GB of RAM to build):
+Any Linux server with Docker and Docker Compose. Like the TrueNAS file, it uses the image built by GitHub Actions
+(see [Prebuilt images and automatic updates](#prebuilt-images-and-automatic-updates): publish it once and make the
+package public), so the server is not compiled on your machine.
 
 ```sh
 git clone https://github.com/Dark-MMO/forever_docker.git && cd forever_docker
-cp .env.example .env               # passwords, PUBLIC_ADDRESS (public IP or DNS name), WOW_DIR
-./scripts/gen-certs.sh             # your own CA + server certificate
-docker compose build               # compiles ForeverCore, takes a while
-docker compose run --rm extractor  # extracts the game data from your client into ./data
+cp .env.example .env     # passwords, PUBLIC_ADDRESS (public IP or DNS name), FOREVER_IMAGE (your lowercase GitHub name)
+cp -r "/path/to/World of Warcraft" client     # or set WOW_DIR in .env to the folder that holds .build.info and Data
 docker compose up -d
+docker compose logs -f worldserver            # wait for "World initialized"
 ```
+
+The first start creates the certificates (`certs/`), extracts the game data from your client (`data/`), creates and
+imports the databases, and starts the servers and the website. Later starts skip what is already there. Passwords that
+still begin with `change-me` stop the start, on purpose. Do not restart the stack during the first database import.
+
+- **Updates**: `docker compose up -d` pulls the newest image. For automatic updates, start the stack with
+  `docker compose --profile autoupdate up -d` (or `COMPOSE_PROFILES=autoupdate` in `.env`): Watchtower then pulls a
+  new image daily at 05:30 and restarts the realm.
+- **Compile it yourself instead** (8 GB of RAM, 30+ minutes):
+  `docker compose -f docker-compose.yml -f docker-compose.build.yml build`, then the same with `up -d`.
+- **After a client update**: empty `data/` (hidden files too) and run `docker compose up -d` again to extract again.
+- **Sign-ups work from the first start**: the worldserver enables SOAP by default and the website creates its SOAP
+  admin account as soon as the databases exist. `docker compose ps` shows `worldserver` as `healthy` once SOAP answers.
 
 ### Ports
 
@@ -157,7 +171,7 @@ Forward these ports to the server on your router / firewall (**TCP only**, no UD
 | 1119 | bnetserver | Battle.net login (TLS) |
 | 8081 | bnetserver | login REST API (launcher login, game login ticket) |
 | 8085 | worldserver | the game itself, once in the realm |
-| 80, 443 | Traefik / Dokploy | the website (HTTP for Let's Encrypt, HTTPS), only if you publish it |
+| 80, 443 | Nginx Proxy Manager / Traefik / Dokploy | the website (HTTP for Let's Encrypt, HTTPS), only if you publish it |
 
 Never forward MySQL (3306) or SOAP (7878) on your router. With plain Docker Compose both stay on the internal Docker
 network. The TrueNAS file also publishes 3306 on your LAN for database tools; remove those two `ports` lines under
@@ -165,14 +179,21 @@ network. The TrueNAS file also publishes 3306 on your LAN for database tools; re
 
 ### The website
 
-With plain Docker Compose it listens on `127.0.0.1:8088`. To publish it on a domain with HTTPS:
+With plain Docker Compose it listens on `127.0.0.1:8088`, plain HTTP. To publish it on a domain with HTTPS, put one
+of these in front of it. Only the website goes through a reverse proxy; the game ports above are forwarded directly.
 
+- **Nginx Proxy Manager**: [docs/NGINX-PROXY-MANAGER.md](docs/NGINX-PROXY-MANAGER.md). Set `NPM_NETWORK` in `.env`, then
+  ```sh
+  docker compose -f docker-compose.yml -f docker-compose.npm.yml up -d
+  ```
+  and add a Proxy Host to `forever-web`, port `8000`. NPM on another machine or as a TrueNAS app works too (the guide
+  explains it).
 - **Traefik**: set `SITE_DOMAIN` in `.env` (and the Traefik network/entrypoint/resolver names if yours differ), then
   ```sh
   docker compose -f docker-compose.yml -f docker-compose.traefik.yml up -d
   ```
-- **Dokploy** (what I use, it is simpler): Dokploy builds and runs the compose file from your repository and handles
-  the domain with its own Traefik. Step by step: [docs/DOKPLOY.md](docs/DOKPLOY.md).
+- **Dokploy**: it runs the compose file from your repository and handles the domain with its own Traefik. Step by
+  step: [docs/DOKPLOY.md](docs/DOKPLOY.md).
 
 ### Accounts from the console
 
@@ -192,7 +213,7 @@ and certificate, so each server publishes its own build. GitHub does it for you,
 
    | Variable | Value |
    |---|---|
-   | `FOREVER_CA_CERT` | the whole text of `certs/ca/forever_root_ca.crt` (the public certificate, **never** the `.key`) |
+   | `FOREVER_CA_CERT` | the whole text of `certs/public/forever_root_ca.crt` (the public certificate, **never** the `.key`) |
    | `FOREVER_SERVER_ADDRESS` | public IP or DNS name of your server (`PUBLIC_ADDRESS` in `.env`) |
    | `FOREVER_WEBSITE` | optional, `https://...` of your website (sign-up link and news in the launcher) |
    | `FOREVER_SERVER_NAME` | optional, realm name shown in the launcher (default `Forever`) |
@@ -219,8 +240,8 @@ signed by Apple, so players run `xattr -cr "/Applications/Forever Launcher.app"`
   bar slots) are in ForeverCore. A patch that is already in the source is skipped; one that conflicts stops the build
   with `FAILED (conflicts with source)`. See [its README](docker/patches/README.md).
 - **Config overrides**: `Key = Value` lines in `overrides/worldserver.conf` or `overrides/bnetserver.conf`.
-- **Update (building on your server)**: `docker compose build --no-cache && docker compose up -d`; new SQL updates
-  are applied on start. On TrueNAS, see above.
+- **Update**: with the prebuilt image `docker compose up -d` (it pulls); when compiling yourself, add
+  `-f docker-compose.build.yml` and `build --no-cache` first. New SQL updates are applied on start.
 - **Database**: the image holds ForeverCore's base database (`TDB_URL` in the Dockerfile) and the updater applies
   everything newer from the source commit. To use a newer database release, change `TDB_URL` and force a rebuild.
 - **Using an AI assistant**: [AGENTS.md](AGENTS.md) explains the project and the steps to it.
