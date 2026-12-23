@@ -10,7 +10,7 @@ set -eu
 TARGET="${1:?usage: $0 user@server [DOKPLOY_APP_NAME]}"
 APP="${2:-}"
 if [ -z "$APP" ]; then
-    APPS=$(ssh "$TARGET" 'for d in /etc/dokploy/compose/*/; do grep -qs "forever-trinitycore" "$d/code/docker-compose.yml" && basename "$d"; done; true')
+    APPS=$(ssh "$TARGET" 'for d in /etc/dokploy/compose/*/; do grep -qs "forever-server" "$d/code/docker-compose.yml" && basename "$d"; done; true')
     case $(printf '%s\n' "$APPS" | grep -c .) in
         1) APP="$APPS"; echo "== Dokploy application found: $APP" ;;
         0) echo "No Dokploy application holds this project on $TARGET (deploy it once first, or give DOKPLOY_APP_NAME)." >&2; exit 1 ;;
