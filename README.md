@@ -38,7 +38,8 @@ server needs is extracted from your own client.
 
 ## Run the server on TrueNAS
 
-Everything is in [`truenas/compose.yaml`](truenas/compose.yaml). On the first start it creates the certificates,
+Everything is in [`docker-compose.truenas.yml`](docker-compose.truenas.yml). The step-by-step guide, with the whole
+file ready to copy and troubleshooting, is [docs/TRUENAS.md](docs/TRUENAS.md). On the first start it creates the certificates,
 extracts the game data from your client, creates the databases and starts the servers and the website.
 
 **You need**: TrueNAS SCALE 24.10 or newer with Apps set up, 4 GB of free RAM (8 GB is more comfortable), about 20 GB
@@ -50,7 +51,7 @@ of free disk, and a World of Warcraft Forever client. The server is compiled on 
 2. Run **Build and push Docker images > Run workflow**. The first build takes a while.
 3. Open the `forever-server` package (Packages) and set its visibility to **Public**.
 
-If you forked the repository, replace `dark-mmo` (lowercase) and `Dark-MMO` in `truenas/compose.yaml` with your
+If you forked the repository, replace `dark-mmo` (lowercase) and `Dark-MMO` in `docker-compose.truenas.yml` with your
 GitHub name.
 
 ### 2. Copy the game client to the NAS
@@ -61,7 +62,7 @@ The other folders are created for you.
 
 ### 3. Install the app
 
-1. Edit the **SETTINGS** block at the top of `truenas/compose.yaml`: time zone, LAN IP, public address, three
+1. Edit the **SETTINGS** block at the top of `docker-compose.truenas.yml`: time zone, LAN IP, public address, three
    passwords (letters and digits) and your pool name in the folder paths.
 2. In TrueNAS, open **Apps > Discover Apps**, then the menu next to *Custom App* > **Install via YAML**. Name it
    `forever`, paste the file and save.
@@ -158,7 +159,9 @@ Forward these ports to the server on your router / firewall (**TCP only**, no UD
 | 8085 | worldserver | the game itself, once in the realm |
 | 80, 443 | Traefik / Dokploy | the website (HTTP for Let's Encrypt, HTTPS), only if you publish it |
 
-Never expose MySQL (3306) or SOAP (7878): they stay on the internal Docker network.
+Never forward MySQL (3306) or SOAP (7878) on your router. With plain Docker Compose both stay on the internal Docker
+network. The TrueNAS file also publishes 3306 on your LAN for database tools; remove those two `ports` lines under
+`mysql` if you do not need that.
 
 ### The website
 
