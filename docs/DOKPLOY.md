@@ -1,21 +1,21 @@
 # Deploying on Dokploy
 
-[Dokploy](https://dokploy.com) runs the whole `docker-compose.yml` (MySQL, worldserver, bnetserver, website),
-pulls it from your Git repository, builds the images on the server and handles the website's domain and HTTPS
-through its own Traefik. This is the simplest way to host it.
+[Dokploy](https://dokploy.com) runs the whole `docker-compose.yml` (certificates, game data extraction, MySQL,
+worldserver, bnetserver, website) from your Git repository and handles the website's domain and HTTPS through its own
+Traefik. The server image is the one built by GitHub Actions (see the README: publish it once and make the
+`forever-server` package public), so nothing is compiled on the Dokploy server.
 
 ## Server requirements
 
-- **Disk**: ~20 GB free (the image is ~7 GB, plus the database and the build).
-- **RAM**: 4 GB to play. The build needs ~2 GB per job: set `BUILD_JOBS` accordingly
-  (e.g. `BUILD_JOBS=2` with 4 GB + swap, `BUILD_JOBS=6` with 16 GB).
+- **Disk**: ~20 GB free (the image, the database and the extracted game data), plus room for the client if you copy it.
+- **RAM**: 4 GB to play.
 - **Firewall / router**: forward **TCP 1119, 8081 and 8085** to the server. Never open 3306 (MySQL) or 7878 (SOAP).
 
 ## 1. Create the application
 
 1. *Create Service* → **Compose**.
 2. Provider: your Git repository (fork of this one), branch `main`, path `docker-compose.yml`.
-3. Write down the *App Name* Dokploy shows (e.g. `forever-abc123`), used in step 3.
+3. Write down the *App Name* Dokploy shows (e.g. `forever-abc123`), used below.
 
 ## 2. Environment variables (*Environment* tab)
 
@@ -25,36 +25,30 @@ DB_PASSWORD=<random>
 SOAP_PASSWORD=<random>
 PUBLIC_ADDRESS=<public IP or DNS name of the server>
 REALM_NAME=Forever
-BUILD_JOBS=2
+FOREVER_IMAGE=ghcr.io/<your lowercase github name>/forever-server:latest
+WOW_DIR=../files/client
 DATA_DIR=../files/data
 CERTS_DIR=../files/certs
 DOWNLOADS_DIR=../files/downloads
 ```
 
-Generate passwords with `openssl rand -hex 16` (no `'` or `"`). See `.env.example` for the other settings
-(launcher download links, sign-up rate limit...). Leave `CLIENT_BUILD` unset: ForeverCore supports the current
-client builds itself.
+Generate passwords with `openssl rand -hex 16`. See `.env.example` for the other settings (launcher download links,
+sign-up rate limit...). Leave `CLIENT_BUILD` unset: ForeverCore supports the current client builds itself.
 
-## 3. Copy the game data and the certificates
+## 3. Give the server the game data
 
-They are not in the repository: the data comes from your game client, the certificates are your server's own.
-Dokploy keeps persistent files in `/etc/dokploy/compose/<App Name>/files/`. From the project folder on your PC:
+Dokploy keeps persistent files in `/etc/dokploy/compose/<App Name>/files/`. Pick one way:
 
-```sh
-./scripts/upload-dokploy.sh root@your-server            # finds the Dokploy application by itself
-```
+- **Extract on the server (simplest)**: copy your **World of Warcraft** folder (with `.build.info` and `Data`
+  directly inside) to `/etc/dokploy/compose/<App Name>/files/client/`, for example with `rsync -a --info=progress2
+  "World of Warcraft/" root@SERVER:/etc/dokploy/compose/<App Name>/files/client/`. The first deploy extracts it.
+- **Extract on your PC**: run the extractor locally (README, plain Docker Compose), then
+  `./scripts/upload-dokploy.sh root@your-server` copies `data/` and your certificates to the application. When
+  `data/` is already there the extraction is skipped.
 
-or by hand (replace `SERVER` and `APP`):
-
-```sh
-APP=forever-abc123
-ssh root@SERVER "mkdir -p /etc/dokploy/compose/$APP/files/certs/ca"
-rsync -a data/ root@SERVER:/etc/dokploy/compose/$APP/files/data/
-scp certs/forever.cert.pem certs/forever.key.pem root@SERVER:/etc/dokploy/compose/$APP/files/certs/
-scp certs/ca/forever_root_ca.crt root@SERVER:/etc/dokploy/compose/$APP/files/certs/ca/
-```
-
-**Never copy `certs/ca/forever_root_ca.key`**: the CA key stays on your PC.
+The certificates are created automatically on the first deploy. The public one, which players and the launcher need,
+is then `/etc/dokploy/compose/<App Name>/files/certs/public/forever_root_ca.crt`. **Never copy anything ending in
+`.key`** off the server.
 
 ## 4. Website domain (*Domains* tab)
 
@@ -64,13 +58,12 @@ Service **web**, port **8000**, your domain, HTTPS with Let's Encrypt.
 
 Click **Deploy**. The first time:
 
-1. TrinityCore is compiled (30 minutes to over an hour depending on the server);
+1. the `setup` container creates the certificates and the `extractor` extracts the game data (a while);
 2. on its first start the worldserver imports the database (a few minutes): **do not redeploy meanwhile**,
    an interrupted import leaves a half-filled `world` database;
-3. the bnetserver starts as soon as the realm exists;
-4. the website creates its SOAP admin account and shows "Online" once the worldserver accepts connections.
-
-Keep *Auto Deploy* off if your server is slow to build: every push would rebuild.
+3. SOAP is on from this first start; the website creates its SOAP admin account as soon as the databases exist and
+   shows "Online" once the worldserver accepts connections, after which sign-ups work;
+4. the bnetserver starts as soon as the realm exists.
 
 ## Administration
 
@@ -80,4 +73,5 @@ Keep *Auto Deploy* off if your server is slow to build: every push would rebuild
   ```sh
   docker exec <App Name>-mysql-1 sh -c 'mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction --databases auth characters' > backup.sql
   ```
-- **Update**: *Redeploy* rebuilds the image; the worldserver applies new SQL files on start.
+- **Update**: *Redeploy* pulls the newest image (`pull_policy: always`); the worldserver applies new SQL files on start.
+  To update without clicking, add the Watchtower profile: `COMPOSE_PROFILES=autoupdate` in the environment.
