@@ -3,8 +3,7 @@
 A ready-to-run private server for the **World of Warcraft Forever** beta, with an account sign-up website and a
 launcher for Windows, Linux and macOS.
 
-I made it to play the free beta with my friends. It runs
-[ForeverCore](https://github.com/Karrz1/ForeverCore) (the `forever` branch of
+It runs[ForeverCore](https://github.com/Karrz1/ForeverCore) (the `forever` branch of
 [Karrz1/TrinityCore](https://github.com/Karrz1/TrinityCore/tree/forever)), packaged with Docker. GitHub Actions
 builds the server image whenever ForeverCore has new commits, so the server can update itself (see
 [Prebuilt images and automatic updates](#prebuilt-images-and-automatic-updates)).
