@@ -34,7 +34,7 @@ client builds are the ones ForeverCore lists (1.60.1.70938 is current). Read
 
 Explain the steps of "Publish the launcher for your server" in `README.md`: fork (and enable Actions in it), repository **variables**
 `FOREVER_CA_CERT` (text of `certs/public/forever_root_ca.crt`) and `FOREVER_SERVER_ADDRESS` (optional
-`FOREVER_WEBSITE`, `FOREVER_SERVER_NAME`), then Actions > Launcher > Run workflow with a version. With the GitHub CLI:
+`FOREVER_WEBSITE`, `FOREVER_SERVER_NAME`), then Actions > Launcher > Run workflow with a version (Windows + Linux; tick macOS for the dmg). With the GitHub CLI:
 
 ```sh
 gh variable set FOREVER_CA_CERT < certs/public/forever_root_ca.crt
@@ -58,6 +58,7 @@ Then `LAUNCHER_REPO=<owner>/<repo>` in the server's `.env` so the website offers
   check its source and delete the patch rather than forcing it.
 - Extracted game data in `data/` (or `extractedMaps` on TrueNAS) is not part of the image and survives updates.
   Extract again only when the client build or the extractors change.
+- The launcher looks for `_forever_\Wow.exe` (product `wowf`) and falls back to the old `_classic_beta_\WowB.exe`; keep both in `config.rs`, the patcher process names and the texts.
 - Keep the 4 languages in sync when changing texts (FR, EN, ES, PT); `cargo test --lib` checks the Rust messages.
 
 ## Checks
