@@ -11,7 +11,7 @@ client builds are the ones ForeverCore lists (1.60.1.70938 is current). Read
 |---|---|
 | `Dockerfile`, `docker/` | Builds ForeverCore at the commit given by `TC_REVISION`, applies `docker/patches/*.patch` (currently none), writes the configs at start (`docker/entrypoint.sh`). |
 | `.github/deploy.yaml`, `.github/workflows/build-docker-images.yaml` | GitHub Actions build of `ghcr.io/<owner>/forever-server` whenever ForeverCore has new commits (mserajnik/docker-deploy-workflows). |
-| `truenas/compose.yaml` | TrueNAS Custom App: prebuilt image, one SETTINGS block, automatic certificates and data extraction, Watchtower. |
+| `docker-compose.truenas.yml` | TrueNAS Custom App: prebuilt image, one SETTINGS block, automatic certificates and data extraction, Watchtower. |
 | `docker-compose.yml` | mysql, worldserver, bnetserver, web (website), extractor (profile `tools`). `docker-compose.traefik.yml` publishes the website through Traefik. |
 | `web/` | Website (FastAPI + Jinja): account sign-up through worldserver SOAP, status, launcher downloads, 4 languages (`web/app/i18n.py`). |
 | `app/` | Launcher (Tauri 2: Rust in `app/src-tauri/src`, UI in `app/ui`), 4 languages (`i18n.rs`, `ui/i18n.js`). |
