@@ -19,9 +19,9 @@ x-settings:
   game_version: &game_version "1.60.1.71542"
 
   # Passwords: letters and digits only. Set them before the first install.
-  mysql_root_password: &root_pw "YourRootPass123"
-  database_password: &db_pw "YourDbPass123"
-  soap_password: &soap_pw "YourSoapPass123P"
+  mysql_root_password: &root_pw "CHANGE_ME_ROOT"
+  database_password: &db_pw "CHANGE_ME_DB"
+  soap_password: &soap_pw "CHANGE_ME_SOAP"
 
   # Folders on the NAS (replace "tank" with your pool name)
   wow_client: &wow_path /mnt/tank/Forever/client      # holds .build.info and Data
