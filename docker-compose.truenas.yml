@@ -8,6 +8,12 @@
 
 # ============================ SETTINGS (edit only this block) ============================
 x-settings:
+  # Server image. For player bots use: ghcr.io/dark-mmo/forever-server-bots:latest
+  server_image: &image ghcr.io/dark-mmo/forever-server:latest
+  # Only used by the bots image: "1" = bots on, "0" = off; how many world bots may be online
+  bots_enabled: &bots_on "1"
+  max_world_bots: &bots_max "100"
+
   timezone: &tz "America/New_York"
   # LAN IP of your TrueNAS box
   lan_ip: &lan_ip "192.168.1.50"
@@ -32,8 +38,6 @@ x-settings:
   config_overrides: &overrides_path /mnt/tank/Forever/overrides
   launcher_downloads: &downloads_path /mnt/tank/Forever/downloads
 # =========================================================================================
-
-x-image: &image ghcr.io/dark-mmo/forever-server:latest
 
 x-db-env: &db-env
   TZ: *tz
@@ -120,6 +124,24 @@ services:
       - { type: bind, source: *wow_path, target: /wow, read_only: true }
       - { type: bind, source: *data_path, target: /opt/trinitycore/data, bind: { create_host_path: true } }
 
+  # Creates the shared bot database. Exits at once when the image has no bots.
+  bots-db:
+    image: *image
+    pull_policy: always
+    restart: "no"
+    networks: [forever]
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      DB_USER: trinity
+      MYSQL_ROOT_PASSWORD: *root_pw
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        if [ -x /usr/local/bin/bots-db.sh ]; then exec /usr/local/bin/bots-db.sh; fi
+        echo "this image has no player bots: nothing to do"
+
   mysql:
     image: mysql:8.0
     networks: [forever]
@@ -163,11 +185,15 @@ services:
         condition: service_completed_successfully
       extractor:
         condition: service_started
+      bots-db:
+        condition: service_completed_successfully
     environment:
       <<: *db-env
       MMAP_PATHFINDING: "0"
       PACKET_LOG: "0"
       SOAP_ENABLED: "1"
+      PLAYERBOTS_ENABLE: *bots_on
+      PLAYERBOTS_MAX: *bots_max
     # Waits for the extractor, so that installing the app does not block while it works.
     entrypoint: ["/bin/bash", "-c"]
     command:
