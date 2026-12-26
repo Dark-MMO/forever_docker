@@ -15,10 +15,13 @@ services:
       args:
         TC_REPO: ${TC_REPO:-https://github.com/Karrz1/TrinityCore.git}
         TC_REVISION: ${TC_REVISION:-forever}
+        PLAYERBOTS: ${PLAYERBOTS:-0}
         BUILD_JOBS: ${BUILD_JOBS:-4}
   bnetserver:
     <<: *local-image
   setup:
     <<: *local-image
   extractor:
+    <<: *local-image
+  bots-db:
     <<: *local-image

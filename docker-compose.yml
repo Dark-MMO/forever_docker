@@ -94,6 +94,23 @@ services:
       - "${WOW_DIR:-./client}:/wow:ro"
       - ${DATA_DIR:-./data}:/opt/trinitycore/data
 
+  # Creates the shared bot database. Exits at once when the image has no bots.
+  bots-db:
+    image: *image
+    restart: "no"
+    networks: [forever]
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      DB_USER: ${DB_USER:-trinity}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        if [ -x /usr/local/bin/bots-db.sh ]; then exec /usr/local/bin/bots-db.sh; fi
+        echo "this image has no player bots: nothing to do"
+
   mysql:
     image: mysql:8.0
     networks: [forever]
@@ -129,6 +146,8 @@ services:
     restart: unless-stopped
     labels: *auto-update
     depends_on:
+      bots-db:
+        condition: service_completed_successfully
       mysql:
         condition: service_healthy
       setup:
@@ -136,6 +155,8 @@ services:
       extractor:
         condition: service_started
     environment:
+      PLAYERBOTS_ENABLE: ${PLAYERBOTS_ENABLE:-1}
+      PLAYERBOTS_MAX: ${PLAYERBOTS_MAX:-100}
       <<: *trinity-env
       MMAP_PATHFINDING: ${MMAP_PATHFINDING:-0}
       CLIENT_BUILD: ${CLIENT_BUILD:-}

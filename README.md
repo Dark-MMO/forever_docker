@@ -1,6 +1,6 @@
 # Forever
 
-A ready-to-run private server for the **World of Warcraft Forever** beta, with an account sign-up website and a
+A ready-to-run private server for the **World of Warcraft Forever** client, with an account sign-up website and a
 launcher for Windows and Linux (and macOS on request).
 
 It runs [ForeverCore](https://github.com/Karrz1/ForeverCore) (the `forever` branch of
@@ -135,6 +135,25 @@ To update by hand instead, remove the `watchtower` service from the YAML.
 - **Keep private**: everything in `certs/ca/` ending in `.key`, and `certs/forever.key.pem`.
 - **Player bots** are on ForeverCore's `forever-bots` branch and are not part of this image.
 
+## Player bots (optional)
+
+A second image adds the [ForeverBots](https://github.com/Karrz1/Karrz-playerbots-wow-forever) player bots, built from
+the `forever-bots` branch of ForeverCore.
+
+1. **Back up** your databases: bots add tables to `characters` and change some world data.
+2. Run **Actions > Build player bots image > Run workflow**, then make the `forever-server-bots` package **Public**.
+   For a weekly build, add the repository variable `PLAYERBOTS_WEEKLY` = `true`.
+3. TrueNAS: set `server_image` to `ghcr.io/dark-mmo/forever-server-bots:latest` and redeploy. Plain Docker Compose:
+   set `FOREVER_IMAGE` in `.env` to the same name.
+
+The `bots-db` service creates the shared `playerbot` database on the first start. Allow about 3 GB of RAM for the
+server plus 4 MB per bot. The default is 100 world bots (`max_world_bots`, or `PLAYERBOTS_MAX`). Other bot settings go
+in `overrides/playerbot.conf` as `Key = Value` lines.
+
+The `.bot` commands and the `/fb` window need a GM account (`account set gmlevel <account> 3 -1` in the worldserver
+console) and the add-on: copy `ForeverBots` and `ForeverBotsLang` from `src/modules/PlayerbotV2/Addon` on the
+`forever-bots` branch into `_forever_\Interface\AddOns`.
+
 ## Run the server with plain Docker Compose
 
 Any Linux server with Docker and Docker Compose. Like the TrueNAS file, it uses the image built by GitHub Actions
@@ -205,9 +224,8 @@ bnetaccount create mail@example.com Password
 ## Publish the launcher for your server
 
 The launcher is a [Tauri](https://tauri.app) app in `app/` (Rust + HTML/CSS/JS). It holds your server's address
-and certificate, so each server publishes its own build. GitHub builds it for you, no code to edit. It finds the
-current Forever client (`_forever_\Wow.exe`, Battle.net product `wowf`) and still accepts the old beta layout
-(`_classic_beta_\WowB.exe`).
+and certificate, so each server publishes its own build. GitHub builds it for you, no code to edit. It looks for
+`_forever_\Wow.exe` (Battle.net product `wowf`).
 
 1. **Fork** this repository on GitHub, then open the **Actions** tab of your fork and enable the workflows
    (GitHub turns them off on forks).

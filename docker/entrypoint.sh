@@ -78,6 +78,61 @@ dbc_locale() {
     echo 0
 }
 
+# Player bots (only in images built with PLAYERBOTS=1). Settings live in etc/worldserver.conf.d/*.conf, which win
+# over worldserver.conf. A key set here is removed from the other files first, so file order does not matter.
+BOTS_DIR="$ETC/worldserver.conf.d"
+
+drop_bot_key() {
+    local f
+    for f in "$BOTS_DIR"/*.conf; do
+        K="$1" awk 'BEGIN { k = ENVIRON["K"] }
+            !(index($0, k) == 1 && substr($0, length(k) + 1) ~ /^[ \t]*=/)' "$f" > "$f.tmp"
+        mv "$f.tmp" "$f"
+    done
+}
+
+setbot() {
+    drop_bot_key "$1"
+    setkey "$BOTS_DIR/zzz-docker.conf" "$1" "$2"
+}
+
+configure_bots() {
+    [ -d "$BOTS_DIR.image" ] || return 0
+    rm -rf "$BOTS_DIR"
+    cp -a "$BOTS_DIR.image" "$BOTS_DIR"
+    cp "$BOTS_DIR/playerbot.conf.dist" "$BOTS_DIR/playerbot.conf"
+    echo "[worldserver]" > "$BOTS_DIR/zzz-docker.conf"
+
+    local enable="${PLAYERBOTS_ENABLE:-1}" max="${PLAYERBOTS_MAX:-100}" line key value
+    setbot Playerbot.SharedDatabase '"playerbot"'
+    setbot Playerbot.Enable "$enable"
+    setbot Playerbot.World.Enable "$enable"
+    setbot Playerbot.World.MaxBots "$max"
+    setbot Playerbot.World.BotsPerPlayer "$(( max * 40 / 100 ))"
+    setbot Playerbot.World.CityBots "$(( max * 40 / 100 ))"
+    setbot Playerbot.World.ZoneBots "$(( max * 20 / 100 ))"
+    if [ "$enable" = 0 ]; then
+        setbot AuctionHouseBot.Seller.Enabled 0
+        setbot AuctionHouseBot.Buyer.Enabled 0
+    fi
+
+    # the user's own files win: overrides/worldserver.conf, then overrides/playerbot.conf
+    if [ -f "$OVERRIDES/worldserver.conf" ]; then
+        while IFS= read -r line || [ -n "$line" ]; do
+            [[ "$line" =~ ^[[:space:]]*([A-Za-z0-9_.]+)[[:space:]]*= ]] && drop_bot_key "${BASH_REMATCH[1]}"
+        done < "$OVERRIDES/worldserver.conf"
+    fi
+    if [ -f "$OVERRIDES/playerbot.conf" ]; then
+        while IFS= read -r line || [ -n "$line" ]; do
+            line="${line%$'\r'}"
+            [[ "$line" =~ ^[[:space:]]*([A-Za-z0-9_.]+)[[:space:]]*=[[:space:]]*(.*)$ ]] || continue
+            key="${BASH_REMATCH[1]}" value="${BASH_REMATCH[2]}"
+            setbot "$key" "$value"
+        done < "$OVERRIDES/playerbot.conf"
+    fi
+    echo "[entrypoint] player bots: enabled=$enable max world bots=$max"
+}
+
 configure_worldserver() {
     local f="$ETC/worldserver.conf"
     cp "$ETC/worldserver.conf.dist" "$f"
@@ -122,6 +177,7 @@ configure_worldserver() {
     setkey "$f" AccountInstancesPerHour 5
     setkey "$f" PlayerSave.Stats.MinLevel 1
     apply_overrides "$f" worldserver
+    configure_bots
 }
 
 configure_bnetserver() {

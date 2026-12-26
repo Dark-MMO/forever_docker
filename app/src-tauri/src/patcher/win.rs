@@ -1,4 +1,4 @@
-//! Windows: ReadProcessMemory / WriteProcessMemory on the WowB.exe process started by the launcher.
+//! Windows: ReadProcessMemory / WriteProcessMemory on the Wow.exe process started by the launcher.
 
 use super::Memory;
 use std::ffi::c_void;
@@ -10,7 +10,7 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
 use windows::Win32::System::Memory::{VirtualQueryEx, MEMORY_BASIC_INFORMATION, MEM_COMMIT, MEM_PRIVATE, PAGE_READWRITE};
 use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
 use windows::Win32::System::Threading::{
-    GetExitCodeProcess, OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_OPERATION, PROCESS_VM_READ, PROCESS_VM_WRITE,
+    GetExitCodeProcess, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_INFORMATION, PROCESS_VM_OPERATION, PROCESS_VM_READ, PROCESS_VM_WRITE,
 };
 
 pub struct ProcessMemory {
@@ -33,6 +33,16 @@ impl ProcessMemory {
         let access = PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_VM_OPERATION | PROCESS_QUERY_INFORMATION;
         let handle = unsafe { OpenProcess(access, false, pid) }.ok()?;
         Some(Self { pid, handle })
+    }
+
+    /// True when the program runs from a `_forever_` folder (other WoW clients also ship a Wow.exe).
+    fn is_forever(&self) -> bool {
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let path = unsafe {
+            QueryFullProcessImageNameW(self.handle, PROCESS_NAME_WIN32, windows::core::PWSTR(buf.as_mut_ptr()), &mut len)
+        };
+        path.is_ok() && String::from_utf16_lossy(&buf[..len as usize]).to_lowercase().contains("\\_forever_\\")
     }
 
     pub fn rss(&self) -> u64 {
@@ -102,7 +112,7 @@ impl Memory for ProcessMemory {
     }
 }
 
-/// The running WowB.exe using the most memory.
+/// The running Wow.exe using the most memory.
 pub fn find_client() -> Option<ProcessMemory> {
     let mut best: Option<(u64, ProcessMemory)> = None;
     unsafe {
@@ -112,8 +122,8 @@ pub fn find_client() -> Option<ProcessMemory> {
         while ok {
             let len = entry.szExeFile.iter().position(|c| *c == 0).unwrap_or(entry.szExeFile.len());
             let name = String::from_utf16_lossy(&entry.szExeFile[..len]);
-            if name.eq_ignore_ascii_case("WowB.exe") {
-                if let Some(p) = ProcessMemory::open(entry.th32ProcessID) {
+            if name.eq_ignore_ascii_case("Wow.exe") {
+                if let Some(p) = ProcessMemory::open(entry.th32ProcessID).filter(|p| p.is_forever()) {
                     let rss = p.rss();
                     if best.as_ref().map_or(true, |(r, _)| rss > *r) {
                         best = Some((rss, p));

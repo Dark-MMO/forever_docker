@@ -37,6 +37,8 @@ RUN for p in /patches/*.patch; do [ -e "$p" ] || continue; \
       else echo "FAILED (conflicts with source): $p"; exit 1; fi; \
     done
 
+# PLAYERBOTS=1: compile the optional player bots (needs TC_REVISION from the forever-bots branch)
+ARG PLAYERBOTS=0
 # BUILD_JOBS: lower it on small machines (GCC needs ~2 GB RAM per job on the biggest files)
 ARG BUILD_JOBS=4
 # TOOLS=1: also build mapextractor / vmap4extractor / vmap4assembler / mmaps_generator
@@ -51,13 +53,22 @@ RUN F=/src/TrinityCore/dep/CascLib/src/common/FileStream.cpp; \
     && grep -q "errno == EROFS" "$F"
 
 WORKDIR /src/TrinityCore/build
+RUN if [ "${PLAYERBOTS}" = 1 ] && [ ! -f ../src/modules/PlayerbotV2/CMakeLists.txt ]; then \
+        echo "PLAYERBOTS=1, but this source has no bot module: set TC_REVISION=forever-bots"; exit 1; \
+    fi
 RUN cmake .. \
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_INSTALL_PREFIX=/opt/trinitycore \
         -DTOOLS=${TOOLS} \
+        -DBUILD_PLAYERBOT_V2=${PLAYERBOTS} \
         -DWITH_WARNINGS=0 \
     && make -j"${BUILD_JOBS}" \
-    && make install
+    && make install \
+    # keep a clean copy of the bot settings: the entrypoint restores it on every start
+    && if [ "${PLAYERBOTS}" = 1 ]; then \
+         test -f /opt/trinitycore/etc/worldserver.conf.d/playerbot.conf.dist \
+         && cp -a /opt/trinitycore/etc/worldserver.conf.d /opt/trinitycore/etc/worldserver.conf.d.image; \
+       fi
 
 ############################ database release ############################
 FROM ubuntu:${UBUNTU_VERSION} AS tdb
@@ -98,8 +109,8 @@ COPY --from=build /opt/trinitycore /opt/trinitycore
 COPY --from=build /src/TrinityCore/sql /src/TrinityCore/sql
 # worldserver's auto-setup imports TDB_full_*.sql from its working directory
 COPY --from=tdb /tdb/ /opt/trinitycore/bin/
-COPY docker/entrypoint.sh docker/extract.sh /usr/local/bin/
-RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/extract.sh \
+COPY docker/entrypoint.sh docker/extract.sh docker/bots-db.sh /usr/local/bin/
+RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/extract.sh /usr/local/bin/bots-db.sh \
     && mkdir -p /opt/trinitycore/data /opt/trinitycore/logs /opt/trinitycore/certs /opt/trinitycore/overrides
 
 ENV LD_LIBRARY_PATH=/opt/trinitycore/lib
