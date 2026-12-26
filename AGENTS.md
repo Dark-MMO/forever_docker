@@ -50,8 +50,6 @@ Then `LAUNCHER_REPO=<owner>/<repo>` in the server's `.env` so the website offers
 - **Never** commit, upload or paste `certs/ca/forever_root_ca.key`, `certs/forever.key.pem`, `.env` or passwords.
   `forever_root_ca.crt` is public and is what the launcher needs.
 - Do not add Blizzard files: no game client, game data, artwork, logos or download links to the client.
-- The client must be a build ForeverCore supports; do not suggest ways to get the client without access.
-- GHCR image names must be lowercase (`ghcr.io/dark-mmo/...`, not `Dark-MMO`).
 - Do not redeploy or restart the worldserver during its first database import (an interrupted import leaves a
   half-filled `world` database).
 - If the build prints `FAILED (conflicts with source): <patch>`, ForeverCore probably contains that fix already:
