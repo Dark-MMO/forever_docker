@@ -1,18 +1,18 @@
 name: Build player bots image
 
 # Builds ghcr.io/<owner>/forever-server-bots from the forever-bots branch of ForeverCore and publishes a release
-# "bots-<commit>". Every 6 hours it checks for a new commit and builds only when that commit has no release yet.
-# Running it by hand, or changing the Dockerfile, always builds.
+# "bots-<commit>". Once a day (06:41 UTC) it checks for a new commit and builds only when that commit has no release yet.
+# Running it by hand, or changing what goes into the image, always builds; a push does not publish a release.
 on:
   workflow_dispatch:
   schedule:
-    - cron: 41 */6 * * *
+    - cron: 41 6 * * *
   push:
     branches: [main]
     paths:
-      - .github/workflows/build-playerbots.yml
       - Dockerfile
-      - docker/**
+      - docker/*.sh
+      - docker/patches/*.patch
 
 permissions:
   contents: write
@@ -72,7 +72,7 @@ jobs:
 
       # never "latest": that label belongs to the launcher release, which the website downloads
       - name: Publish the release
-        if: steps.src.outputs.build == 'true'
+        if: steps.src.outputs.build == 'true' && github.event_name != 'push'
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ steps.src.outputs.sha }}
