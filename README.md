@@ -107,7 +107,7 @@ The game client always logs in to the name `trinity.actual.battle.net`, so each 
 
 ### Prebuilt images and automatic updates
 
-GitHub Actions looks for new ForeverCore commits every 6 hours and builds
+GitHub Actions looks for new ForeverCore commits once a day (06:17 UTC) and builds
 `ghcr.io/<you>/forever-server` when there are some, with a forced rebuild on Mondays (UTC). Watchtower, part of the
 app, pulls the new image daily at 05:30 and restarts `worldserver` and `bnetserver`. New SQL files are applied on
 start. GitHub switches off scheduled workflows in a public repository after 60 days without activity, so check the
@@ -157,7 +157,7 @@ console) and the add-on: copy `ForeverBots` and `ForeverBotsLang` from `src/modu
 ## Server releases
 
 Each new ForeverCore build gets a GitHub release: `server-<commit>` for the normal server and `bots-<commit>` for the
-bots server. GitHub checks every 6 hours. The launcher's release stays marked as *Latest*.
+bots server. GitHub checks once a day, so each server gets at most one scheduled release a day. The launcher's release stays marked as *Latest*.
 
 ## Run the server with plain Docker Compose
 
