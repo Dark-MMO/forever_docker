@@ -142,7 +142,7 @@ the `forever-bots` branch of ForeverCore.
 
 1. **Back up** your databases: bots add tables to `characters` and change some world data.
 2. Run **Actions > Build player bots image > Run workflow**, then make the `forever-server-bots` package **Public**.
-   For a weekly build, add the repository variable `PLAYERBOTS_WEEKLY` = `true`.
+   After that it builds by itself when `forever-bots` changes.
 3. TrueNAS: set `server_image` to `ghcr.io/dark-mmo/forever-server-bots:latest` and redeploy. Plain Docker Compose:
    set `FOREVER_IMAGE` in `.env` to the same name.
 
@@ -153,6 +153,11 @@ in `overrides/playerbot.conf` as `Key = Value` lines.
 The `.bot` commands and the `/fb` window need a GM account (`account set gmlevel <account> 3 -1` in the worldserver
 console) and the add-on: copy `ForeverBots` and `ForeverBotsLang` from `src/modules/PlayerbotV2/Addon` on the
 `forever-bots` branch into `_forever_\Interface\AddOns`.
+
+## Server releases
+
+Each new ForeverCore build gets a GitHub release: `server-<commit>` for the normal server and `bots-<commit>` for the
+bots server. GitHub checks every 6 hours. The launcher's release stays marked as *Latest*.
 
 ## Run the server with plain Docker Compose
 
