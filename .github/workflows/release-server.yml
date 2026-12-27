@@ -1,7 +1,7 @@
 name: Server release
 
 # Publishes a release "server-<commit>" for the ForeverCore commit inside the published forever-server image.
-# It runs after each image build and does nothing when that commit already has a release.
+# It runs after the daily or a manual image build (not after pushes) and does nothing when that commit already has a release.
 on:
   workflow_run:
     workflows: ["Build and push Docker images"]
@@ -21,7 +21,7 @@ jobs:
   release:
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request')
+      (github.event.workflow_run.conclusion == 'success' && contains(fromJSON('["schedule","workflow_dispatch"]'), github.event.workflow_run.event))
     runs-on: ubuntu-24.04
     steps:
       - uses: docker/setup-buildx-action@v3
