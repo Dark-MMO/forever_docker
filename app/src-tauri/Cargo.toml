@@ -29,7 +29,7 @@ memchr = "2"
 [target.'cfg(not(windows))'.dependencies]
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-manual-roots", "rustls-tls-webpki-roots"] }
 des = "0.8"
-cbc = { version = "0.1", features = ["alloc"] }
+cbc = { version = "0.2", features = ["alloc"] }
 
 [target.'cfg(windows)'.dependencies]
 # Windows: the system TLS (schannel), no C code to build
