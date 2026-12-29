@@ -1,43 +1,77 @@
-
 version: 2
 
+
 updates:
-  # GitHub Actions
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: daily
+      interval: weekly
       day: monday
-    open-pull-requests-limit: 10
-
-  # Docker images and Docker Compose
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        patterns: ["*"]
   - package-ecosystem: docker
     directory: /
     schedule:
-      interval: daily
+      interval: weekly
       day: monday
-    open-pull-requests-limit: 10
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: ubuntu
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
-  # Web Dockerfile
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: mysql
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+
   - package-ecosystem: docker
     directory: /web
     schedule:
-      interval: daily
+      interval: weekly
       day: monday
-    open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
-  # Rust / Tauri launcher
-  - package-ecosystem: cargo
-    directory: /app/src-tauri
-    schedule:
-      interval: daily
-      day: monday
-    open-pull-requests-limit: 10
-
-  # Python web application
   - package-ecosystem: pip
     directory: /web
     schedule:
-      interval: daily
+      interval: weekly
       day: monday
-    open-pull-requests-limit: 10
+    cooldown:
+      default-days: 7
+    groups:
+      web-python:
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: cargo
+    directory: /app/src-tauri
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    groups:
+      
+      rust-patch:
+        update-types: ["patch"]
+    ignore:
+      
+      - dependency-name: cbc
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: des
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: windows
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
