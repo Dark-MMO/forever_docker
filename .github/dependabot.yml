@@ -1,22 +1,43 @@
+
 version: 2
 
 updates:
-  - package-ecosystem: "github-actions"
-    directory: "/"
+  # GitHub Actions
+  - package-ecosystem: github-actions
+    directory: /
     schedule:
-      interval: "daily"
-    ignore:
-      - dependency-name: "*"
-        update-types: ["version-update:semver-minor", "version-update:semver-patch"]
-  - package-ecosystem: "composer"
-    directory: "/"
+      interval: daily
+      day: monday
+    open-pull-requests-limit: 10
+
+  # Docker images and Docker Compose
+  - package-ecosystem: docker
+    directory: /
     schedule:
-      interval: "daily"
+      interval: daily
+      day: monday
+    open-pull-requests-limit: 10
+
+  # Web Dockerfile
+  - package-ecosystem: docker
+    directory: /web
+    schedule:
+      interval: daily
+      day: monday
     open-pull-requests-limit: 5
-  - package-ecosystem: "docker"
-    directory: "/"
+
+  # Rust / Tauri launcher
+  - package-ecosystem: cargo
+    directory: /app/src-tauri
     schedule:
-      interval: "daily"
-    ignore:
-      - dependency-name: "*"
-        update-types: ["version-update:semver-major"]
+      interval: daily
+      day: monday
+    open-pull-requests-limit: 10
+
+  # Python web application
+  - package-ecosystem: pip
+    directory: /web
+    schedule:
+      interval: daily
+      day: monday
+    open-pull-requests-limit: 10
