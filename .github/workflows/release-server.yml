@@ -45,13 +45,22 @@ jobs:
             echo "::error::No ForeverCore commit in the labels of $image:latest (found: '$sha')"; exit 1
           fi
           tag="server-${sha:0:12}"
-          if gh release view "$tag" >/dev/null 2>&1; then
+          # a manual run also refreshes the title and notes of an existing release
+          exists=0; gh release view "$tag" >/dev/null 2>&1 && exists=1
+          if [ "$exists" = 1 ] && [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
             echo "release $tag already exists"; exit 0
           fi
+          ver="$(gh api 'repos/Karrz1/Karrz-playerbots-wow-forever/releases?per_page=30' \
+            --jq '[.[] | select(.prerelease | not) | .tag_name | select(test("^v[0-9]+([.][0-9]+)+$"))][0] // empty' || true)"
+          upstream="${ver:+Latest ForeverCore release when this was published: [$ver](https://github.com/Karrz1/Karrz-playerbots-wow-forever/releases/tag/$ver). The branch can hold newer changes.}"
           printf '%s\n' \
             "ForeverCore, built from [${sha:0:12}](https://github.com/Karrz1/TrinityCore/commit/$sha) (branch \`forever\`)." \
             "" "Image: \`$image:forever-$sha\` (old images are removed after the retention period)." \
-            "" "Back up your databases before updating." > notes.md
+            "" "Branch: \`forever\`" "" "$upstream" "" "Back up your databases before updating." > notes.md
           # never "latest": that label belongs to the launcher release, which the website downloads
-          gh release create "$tag" --target "$GITHUB_SHA" --latest=false \
-            --title "Server ${sha:0:12}" --notes-file notes.md
+          title="Forever ${ver:+$ver }(branch forever) ${sha:0:12}"
+          if [ "$exists" = 1 ]; then
+            gh release edit "$tag" --title "$title" --notes-file notes.md
+          else
+            gh release create "$tag" --target "$GITHUB_SHA" --latest=false --title "$title" --notes-file notes.md
+          fi
