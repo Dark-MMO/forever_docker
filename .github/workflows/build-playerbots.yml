@@ -79,11 +79,19 @@ jobs:
           TAG: ${{ steps.src.outputs.tag }}
           IMAGE: ghcr.io/${{ steps.src.outputs.owner }}/forever-server-bots
         run: |
-          if gh release view "$TAG" >/dev/null 2>&1; then
+          exists=0; gh release view "$TAG" >/dev/null 2>&1 && exists=1
+          if [ "$exists" = 1 ] && [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
             echo "release $TAG already exists"; exit 0
           fi
+          ver="$(gh api 'repos/Karrz1/Karrz-playerbots-wow-forever/releases?per_page=30' \
+            --jq '[.[] | select(.prerelease | not) | .tag_name | select(test("^v[0-9]+([.][0-9]+)+$"))][0] // empty' || true)"
+          upstream="${ver:+Latest ForeverCore release when this was published: [$ver](https://github.com/Karrz1/Karrz-playerbots-wow-forever/releases/tag/$ver). The branch can hold newer changes.}"
           printf '%s\n' \
             "ForeverCore with player bots, built from [${SHA:0:12}](https://github.com/Karrz1/TrinityCore/commit/$SHA) (branch \`forever-bots\`)." \
-            "" "Image: \`$IMAGE:$SHA\`" "" "Back up your databases before updating." > notes.md
-          gh release create "$TAG" --target "$GITHUB_SHA" --latest=false \
-            --title "Server with bots ${SHA:0:12}" --notes-file notes.md
+            "" "Image: \`$IMAGE:$SHA\`" "" "Branch: \`forever-bots\`" "" "$upstream" "" "Back up your databases before updating." > notes.md
+          title="Forever Bots ${ver:+$ver }(branch forever-bots) ${SHA:0:12}"
+          if [ "$exists" = 1 ]; then
+            gh release edit "$TAG" --title "$title" --notes-file notes.md
+          else
+            gh release create "$TAG" --target "$GITHUB_SHA" --latest=false --title "$title" --notes-file notes.md
+          fi
